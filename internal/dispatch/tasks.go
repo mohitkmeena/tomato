@@ -57,28 +57,35 @@ func (h *TaskHandlers) Register(mux *asynq.ServeMux) {
 	mux.HandleFunc(TypeOfferExpire, h.HandleOfferExpire)
 }
 
+// maxDispatchRetries bounds how many times an order is re-dispatched before
+// we give up and leave it for an operator / redispatch trigger.
+const maxDispatchRetries = 12
+
 // HandleDispatch processes a dispatch job for a READY order.
 //
 // Idempotent by construction: Dispatch() is a no-op when the order is already
 // assigned or already has a live offer. Two workers racing on the same job
 // therefore cannot double-assign.
 func (h *TaskHandlers) HandleDispatch(ctx context.Context, task *asynq.Task) error {
-	var payload map[string]any
+	var payload struct {
+		OrderID string `json:"order_id"`
+		Reason  string `json:"reason"`
+		Attempt int    `json:"attempt"`
+	}
 	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
 		h.log.Error("dispatch: bad payload", "error", err)
 		return err // no retry on poison
 	}
 
-	orderID, _ := payload["order_id"].(string)
-	if orderID == "" {
+	if payload.OrderID == "" {
 		h.log.Error("dispatch: missing order_id")
 		return nil // no retry
 	}
 
-	result, err := h.svc.Dispatch(ctx, orderID)
+	result, err := h.svc.Dispatch(ctx, payload.OrderID)
 	if err != nil {
 		h.log.Error("dispatch: failed",
-			"order_id", orderID, "error", err)
+			"order_id", payload.OrderID, "error", err)
 		return err
 	}
 
@@ -86,17 +93,44 @@ func (h *TaskHandlers) HandleDispatch(ctx context.Context, task *asynq.Task) err
 		"order_id", result.OrderID,
 		"offer_id", result.OfferID,
 		"rider_id", result.RiderID,
+		"attempt", payload.Attempt,
 		"reason", result.Reason)
 
-	// No offer created: back off and retry later. If the order got assigned
-	// in the meantime, the next run is a cheap no-op.
+	// No offer created (no eligible rider, or every candidate raced us and
+	// lost). Re-enqueue with backoff so the order is retried once a rider
+	// frees up. If the order is assigned before the retry runs, the next
+	// Dispatch() is a cheap no-op.
 	if result.OfferID == "" {
-		delay := h.backoffFor(orderID)
-		if delay > 0 {
-			return asynq.SkipRetry // retried via the delayed task below
+		if payload.Attempt >= maxDispatchRetries {
+			h.log.Warn("dispatch: giving up after max retries",
+				"order_id", payload.OrderID, "attempts", payload.Attempt)
+			return nil
 		}
+		delay := h.backoffFor(payload.OrderID, payload.Attempt)
+		if err := h.enqueueRetry(ctx, payload.OrderID, payload.Attempt+1, delay); err != nil {
+			h.log.Error("dispatch: failed to enqueue retry",
+				"order_id", payload.OrderID, "error", err)
+		}
+		return asynq.SkipRetry // we scheduled our own delayed retry
 	}
 	return nil
+}
+
+// enqueueRetry schedules a delayed re-dispatch for an order that found no
+// rider on this attempt.
+func (h *TaskHandlers) enqueueRetry(ctx context.Context, orderID string, attempt int, delay time.Duration) error {
+	payload, _ := json.Marshal(map[string]any{
+		"order_id": orderID,
+		"reason":   "RETRY",
+		"attempt":  attempt,
+	})
+	task := asynq.NewTask(TypeDispatch, payload)
+	_, err := h.client.Enqueue(task,
+		asynq.ProcessIn(delay),
+		asynq.TaskID(fmt.Sprintf("dispatch-retry:%s:%d", orderID, time.Now().UnixNano())),
+		asynq.Retention(time.Hour),
+	)
+	return err
 }
 
 // HandleOfferExpire expires a timed-out offer and releases its reservation.
@@ -145,16 +179,20 @@ func (h *TaskHandlers) EnqueueExpiry(ctx context.Context, offerID, orderID, ride
 	return err
 }
 
-// backoffFor computes an exponential retry delay.
-func (h *TaskHandlers) backoffFor(orderID string) time.Duration {
-	// Simple deterministic backoff keyed on the order id so concurrent
-	// workers do not stampede.
+// backoffFor computes an exponential retry delay with a deterministic jitter
+// keyed on the order id, so a burst of failed dispatches does not stampede.
+func (h *TaskHandlers) backoffFor(orderID string, attempt int) time.Duration {
 	n := 0
 	for i := 0; i < len(orderID) && i < 8; i++ {
 		n += int(orderID[i])
 	}
-	shift := n % 6 // 0..5
-	delay := h.retryBase * time.Duration(1<<uint(shift))
+	jitter := time.Duration(n%250) * time.Millisecond
+
+	shift := attempt
+	if shift > 6 {
+		shift = 6
+	}
+	delay := h.retryBase*time.Duration(1<<uint(shift)) + jitter
 	if delay > h.retryMax {
 		delay = h.retryMax
 	}

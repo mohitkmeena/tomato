@@ -232,6 +232,28 @@ func (r *Repository) GetRestaurant(ctx context.Context, id string) (*Restaurant,
 	return &rest, nil
 }
 
+// ReleaseRiderLoad frees one delivery slot on a rider.
+//
+// Called in the same transaction that marks an order DELIVERED, so capacity
+// cannot leak if the process dies between the two writes. Lock order is
+// respected: the order row is already locked by the caller before this runs.
+func (r *Repository) ReleaseRiderLoad(ctx context.Context, riderID string) error {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE riders
+		   SET active_load = GREATEST(active_load - 1, 0),
+		       status      = CASE WHEN active_load <= 1 THEN 'online' ELSE status END,
+		       updated_at  = now()
+		 WHERE id = $1`, riderID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		// Defensive: a missing rider should not fail a delivery.
+		return nil
+	}
+	return nil
+}
+
 // --- outbox ----------------------------------------------------------------
 
 // EnqueueDispatch writes a dispatch job inside the caller's transaction.

@@ -511,3 +511,49 @@ func assignedRiderID(t *testing.T, orderID string) *string {
 	}
 	return id
 }
+
+// Scenario 8: delivering an order must free the rider's capacity slot.
+// A leaked active_load starves later orders of the same rider forever.
+func TestDeliveryReleasesCapacity(t *testing.T) {
+	if env == nil {
+		t.Skip("integration environment not available")
+	}
+
+	orderID := createOrder(t)
+	riderID := createRider(t, 2)
+
+	// Simulate a completed assignment: reservation consumed, load active.
+	_, err := env.DB.Pool.Exec(context.Background(), `
+		UPDATE riders SET active_load = 1, reserved_capacity = 0 WHERE id = $1`,
+		riderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.DB.Pool.Exec(context.Background(), `
+		UPDATE orders SET assigned_rider_id = $2, status = 'PICKED_UP' WHERE id = $1`,
+		orderID, riderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	actor := orders.Actor{UserID: "u", EntityID: riderID, Role: "rider"}
+	if _, err := env.Orders.TransitionStatus(context.Background(), orderID, actor,
+		orders.StatusDelivered); err != nil {
+		t.Fatalf("deliver failed: %v", err)
+	}
+
+	active, reserved := riderLoad(t, riderID)
+	if active != 0 {
+		t.Errorf("active_load after delivery = %d, want 0 (slot must be freed)", active)
+	}
+	if reserved != 0 {
+		t.Errorf("reserved_capacity after delivery = %d, want 0", reserved)
+	}
+
+	// The rider must now be able to take a full new load.
+	// A fresh order must reserve successfully.
+	nextOrder := createOrder(t)
+	if _, err := env.Dispatch.TryReserve(context.Background(), nextOrder, riderID); err != nil {
+		t.Errorf("rider should have free capacity after delivery: %v", err)
+	}
+}

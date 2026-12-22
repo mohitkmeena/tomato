@@ -94,6 +94,11 @@ func newAPIClient(base string) *apiClient {
 }
 
 func (c *apiClient) do(ctx context.Context, method, path, token string, body any) (int, []byte, error) {
+	return c.doWithHeaders(ctx, method, path, token, nil, body)
+}
+
+func (c *apiClient) doWithHeaders(ctx context.Context, method, path, token string,
+	extra map[string]string, body any) (int, []byte, error) {
 	var reader io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -112,6 +117,9 @@ func (c *apiClient) do(ctx context.Context, method, path, token string, body any
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range extra {
+		req.Header.Set(k, v)
 	}
 
 	resp, err := c.http.Do(req)
@@ -225,6 +233,7 @@ type metrics struct {
 	CapacityViolations   int
 	OfferAccepts         int
 	OfferRejects         int
+	SampleErrors         []string
 }
 
 func (m *metrics) recordDispatch(d time.Duration) {
@@ -377,11 +386,16 @@ func main() {
 			}
 			key := fmt.Sprintf("sim-%d-%d", time.Now().UnixNano(), idx)
 
-			status, data, err := client.do(ctx, http.MethodPost, "/api/orders", cust.Token, body)
-			if err != nil || status >= 400 {
-				m.mu.Lock()
-				m.FailedAssignments++
-				m.mu.Unlock()
+			status, data, err := client.doWithHeaders(ctx, http.MethodPost, "/api/orders",
+				cust.Token,
+				map[string]string{"Idempotency-Key": key},
+				body)
+			if err != nil {
+				recordOrderError(&m, fmt.Sprintf("transport: %v", err))
+				return
+			}
+			if status >= 400 {
+				recordOrderError(&m, fmt.Sprintf("status %d: %s", status, trim(string(data), 200)))
 				return
 			}
 
@@ -392,7 +406,6 @@ func main() {
 			if err := json.Unmarshal(data, &created); err != nil {
 				return
 			}
-			_ = key
 
 			ref := &orderRef{
 				ID:         created.ID,
@@ -477,9 +490,15 @@ func main() {
 	<-acceptCtx.Done()
 	stopPings()
 
+	// Riders finish in-flight deliveries (PICKED_UP -> DELIVERED) before we
+	// total up, otherwise deliveries look like they never happened.
+	time.Sleep(6 * time.Second)
+
 	// --- 6. report --------------------------------------------------------
 	avg, p95, n := m.snapshot()
-	delivered := countStatus(orders, "DELIVERED")
+	m.mu.Lock()
+	delivered := m.OrdersDelivered
+	m.mu.Unlock()
 	assigned := countAssigned(orders)
 
 	fmt.Println()
@@ -501,6 +520,12 @@ func main() {
 	fmt.Printf("failed assignments   : %d\n", m.FailedAssignments)
 	fmt.Printf("duplicate assignments: %d\n", m.DuplicateAssignments)
 	fmt.Printf("capacity violations  : %d\n", m.CapacityViolations)
+	if len(m.SampleErrors) > 0 {
+		fmt.Println("\nsample errors:")
+		for _, e := range m.SampleErrors {
+			fmt.Printf("  • %s\n", e)
+		}
+	}
 	fmt.Println("=====================================================")
 
 	if m.DuplicateAssignments > 0 || m.CapacityViolations > 0 {
@@ -644,20 +669,32 @@ func pollOffers(ctx context.Context, c *apiClient, r *riderRef,
 func completeDelivery(ctx context.Context, c *apiClient, r *riderRef,
 	orderID string, m *metrics) {
 
-	// Brief preparation/pickup delay.
-	time.Sleep(time.Duration(500+rand.Intn(1500)) * time.Millisecond)
+	// Brief travel delay, then PICKED_UP.
+	time.Sleep(time.Duration(400+rand.Intn(900)) * time.Millisecond)
 
 	_, _, _ = c.do(ctx, http.MethodPost,
 		fmt.Sprintf("/api/orders/%s/status", orderID),
 		r.Actor.Token,
 		map[string]any{"status": "PICKED_UP"})
 
-	time.Sleep(time.Duration(500+rand.Intn(1500)) * time.Millisecond)
+	// Brief drop-off delay, then DELIVERED.
+	time.Sleep(time.Duration(400+rand.Intn(900)) * time.Millisecond)
 
-	_, _, _ = c.do(ctx, http.MethodPost,
+	status, body, err := c.do(ctx, http.MethodPost,
 		fmt.Sprintf("/api/orders/%s/status", orderID),
 		r.Actor.Token,
 		map[string]any{"status": "DELIVERED"})
+	if err != nil {
+		recordOrderError(m, fmt.Sprintf("deliver: %v", err))
+		return
+	}
+	if status >= 400 {
+		recordOrderError(m, fmt.Sprintf("deliver status %d: %s", status, trim(string(body), 160)))
+		return
+	}
+	m.mu.Lock()
+	m.OrdersDelivered++
+	m.mu.Unlock()
 }
 
 // ---------------------------------------------------------------------------
@@ -708,4 +745,21 @@ func envBool(key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+// recordOrderError counts a failure and keeps the first few messages visible.
+func recordOrderError(m *metrics, msg string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.FailedAssignments++
+	if len(m.SampleErrors) < 5 {
+		m.SampleErrors = append(m.SampleErrors, msg)
+	}
+}
+
+func trim(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
 }

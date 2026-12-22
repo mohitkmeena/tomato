@@ -300,6 +300,19 @@ func (s *Service) TransitionStatus(ctx context.Context, orderID string, actor Ac
 			}
 		}
 
+		// A completed delivery frees the rider's capacity slot in the same
+		// transaction, so active_load can never leak.
+		if to == StatusDelivered && order.AssignedRiderID != nil {
+			if err := svc.repo.ReleaseRiderLoad(ctx, *order.AssignedRiderID); err != nil {
+				return fmt.Errorf("release rider capacity: %w", err)
+			}
+			if err := svc.repo.AppendEvent(ctx, orderID, "RIDER_SLOT_RELEASED", map[string]any{
+				"rider_id": *order.AssignedRiderID,
+			}); err != nil {
+				return err
+			}
+		}
+
 		order.Status = to
 		result = order
 		return nil
