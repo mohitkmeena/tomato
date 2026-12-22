@@ -167,6 +167,7 @@ func (s *Service) IsOnline(ctx context.Context, riderID string, offlineAfter tim
 // accept fails check 2 and the offer is marked EXPIRED here.
 func (s *Service) AcceptOffer(ctx context.Context, riderID, offerID string) (*Offer, error) {
 	var result *Offer
+	var expiredCleanupRan bool
 
 	err := s.inTx(ctx, func(svc *Service) error {
 		// Lock order first, then rider, then offer: fixed global order.
@@ -213,6 +214,11 @@ func (s *Service) AcceptOffer(ctx context.Context, riderID, offerID string) (*Of
 		// The clock check. This is what makes a late accept impossible,
 		// regardless of whether the expiry job has run.
 		if !time.Now().Before(lockedOffer.ExpiresAt) {
+			// The cleanup below (mark EXPIRED, release capacity) must survive
+			// even though we are about to reject the accept. Returning an
+			// error from this callback would roll the transaction back and
+			// undo it — so we commit the cleanup by returning nil, and signal
+			// the caller through expiredCleanupRan.
 			marked, err := svc.repo.ExpireOffer(ctx, offerID)
 			if err != nil {
 				return err
@@ -229,7 +235,8 @@ func (s *Service) AcceptOffer(ctx context.Context, riderID, offerID string) (*Of
 					return err
 				}
 			}
-			return common.OfferExpired()
+			expiredCleanupRan = true
+			return nil // commit the cleanup
 		}
 
 		ok, err := svc.repo.AcceptOffer(ctx, offerID, riderID)
@@ -237,7 +244,26 @@ func (s *Service) AcceptOffer(ctx context.Context, riderID, offerID string) (*Of
 			return err
 		}
 		if !ok {
-			return common.OfferExpired()
+			// Lost a race: the offer expired between our clock check and the
+			// conditional UPDATE. Apply the same cleanup as above.
+			marked, err := svc.repo.ExpireOffer(ctx, offerID)
+			if err != nil {
+				return err
+			}
+			if marked {
+				if err := svc.repo.ReleaseOfferCapacity(ctx, riderID); err != nil {
+					return err
+				}
+				if err := repo.EnqueueDispatch(ctx, "dispatch.offer_expired", map[string]any{
+					"order_id": order.ID,
+					"rider_id": riderID,
+					"offer_id": offerID,
+				}); err != nil {
+					return err
+				}
+			}
+			expiredCleanupRan = true
+			return nil
 		}
 
 		// Reservation becomes an active delivery. Both counters move in the
@@ -262,6 +288,11 @@ func (s *Service) AcceptOffer(ctx context.Context, riderID, offerID string) (*Of
 
 	if err != nil {
 		return nil, err
+	}
+
+	// The cleanup is committed; now surface the rejection to the caller.
+	if expiredCleanupRan {
+		return nil, common.OfferExpired()
 	}
 
 	if result != nil && s.emitter != nil {
