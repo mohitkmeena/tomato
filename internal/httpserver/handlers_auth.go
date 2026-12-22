@@ -81,7 +81,7 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	var userID string
+	var userID, entityID string
 	var createdRole auth.Role
 
 	err = inTx(ctx, h.db, func(db DBTX) error {
@@ -96,6 +96,7 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
+		entityID = userID
 
 		switch req.Role {
 		case auth.RoleRestaurant:
@@ -105,11 +106,12 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 			if !validCoord(req.Lat, req.Lng) {
 				return common.Validation("lat and lng must be valid coordinates")
 			}
-			_, err := db.Exec(ctx, `
+			return db.QueryRow(ctx, `
 				INSERT INTO restaurants (user_id, name, latitude, longitude)
-				VALUES ($1, $2, $3, $4)`,
-				userID, req.RestaurantName, req.Lat, req.Lng)
-			return err
+				VALUES ($1, $2, $3, $4)
+				RETURNING id`,
+				userID, req.RestaurantName, req.Lat, req.Lng,
+			).Scan(&entityID)
 
 		case auth.RoleRider:
 			capacity := req.Capacity
@@ -119,10 +121,11 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 			if capacity > 10 {
 				return common.Validation("capacity must be between 1 and 10")
 			}
-			_, err := db.Exec(ctx, `
+			return db.QueryRow(ctx, `
 				INSERT INTO riders (user_id, capacity, status)
-				VALUES ($1, $2, 'offline')`, userID, capacity)
-			return err
+				VALUES ($1, $2, 'offline')
+				RETURNING id`, userID, capacity,
+			).Scan(&entityID)
 		}
 		return nil
 	})
@@ -131,7 +134,7 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := h.issuer.Issue(userID, req.Email, createdRole)
+	token, err := h.issuer.Issue(userID, entityID, req.Email, createdRole)
 	if err != nil {
 		common.WriteError(w, common.Internal(err))
 		return
@@ -159,9 +162,10 @@ func (h *AuthHandlers) Login(w http.ResponseWriter, r *http.Request) {
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 
 	var (
-		id   string
-		hash string
-		role auth.Role
+		id       string
+		hash     string
+		role     auth.Role
+		entityID string
 	)
 	err := h.db.QueryRow(r.Context(), `
 		SELECT id, password_hash, role FROM users WHERE email = $1`,
@@ -179,7 +183,19 @@ func (h *AuthHandlers) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := h.issuer.Issue(id, req.Email, role)
+	// Resolve the domain entity id so ownership checks can compare against
+	// the id used in API paths.
+	entityID = id
+	switch role {
+	case auth.RoleRestaurant:
+		_ = h.db.QueryRow(r.Context(),
+			`SELECT id FROM restaurants WHERE user_id = $1`, id).Scan(&entityID)
+	case auth.RoleRider:
+		_ = h.db.QueryRow(r.Context(),
+			`SELECT id FROM riders WHERE user_id = $1`, id).Scan(&entityID)
+	}
+
+	token, err := h.issuer.Issue(id, entityID, req.Email, role)
 	if err != nil {
 		common.WriteError(w, common.Internal(err))
 		return
@@ -187,7 +203,7 @@ func (h *AuthHandlers) Login(w http.ResponseWriter, r *http.Request) {
 
 	common.WriteJSON(w, http.StatusOK, authResponse{
 		Token: token,
-		User:  userSummary{ID: id, Email: req.Email, Role: role},
+		User:  userSummary{ID: entityID, Email: req.Email, Role: role},
 	})
 }
 

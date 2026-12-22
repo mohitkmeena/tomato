@@ -47,7 +47,7 @@ func (h *SupportHandlers) Ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	answer, err := h.svc.Ask(r.Context(), claims.UserID, string(claims.Role), req.OrderID, req.Question)
+	answer, err := h.svc.Ask(r.Context(), actorFrom(claims), req.OrderID, req.Question)
 	if err != nil {
 		common.WriteError(w, err)
 		return

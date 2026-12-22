@@ -44,7 +44,7 @@ func (h *TrackingHandlers) Track(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orderID := chi.URLParam(r, "id")
-	order, err := h.orders.GetForActor(r.Context(), orderID, claims.UserID, string(claims.Role))
+	order, err := h.orders.GetForActor(r.Context(), orderID, actorFrom(claims))
 	if err != nil {
 		common.WriteError(w, err)
 		return

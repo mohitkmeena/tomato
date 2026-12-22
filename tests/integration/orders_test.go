@@ -117,8 +117,10 @@ func TestStateTransitionEnforcement(t *testing.T) {
 
 	ctx := context.Background()
 	custID, _ := newCustomer(t)
-	restID, restToken := newRestaurant(t, 12.9352, 77.6245)
-	_ = restToken
+	restID, _ := newRestaurant(t, 12.9352, 77.6245)
+
+	// The restaurant actor's EntityID is the restaurants.id.
+	restActor := orders.Actor{UserID: "rest-user", EntityID: restID, Role: "restaurant"}
 
 	req := orders.CreateRequest{
 		RestaurantID:     restID,
@@ -131,15 +133,22 @@ func TestStateTransitionEnforcement(t *testing.T) {
 	}
 
 	// Restaurant tries PLACED → ACCEPTED without payment → must fail.
-	_, err = env.Orders.TransitionStatus(ctx, order.ID, "rest-user", "restaurant", orders.StatusAccepted)
+	_, err = env.Orders.TransitionStatus(ctx, order.ID, restActor, orders.StatusAccepted)
 	if err == nil {
 		t.Error("restaurant should not be able to move PLACED → ACCEPTED (payment gate)")
 	}
 
 	// Restaurant tries PLACED → READY → must fail (illegal transition).
-	_, err = env.Orders.TransitionStatus(ctx, order.ID, "rest-user", "restaurant", orders.StatusReady)
+	_, err = env.Orders.TransitionStatus(ctx, order.ID, restActor, orders.StatusReady)
 	if err == nil {
 		t.Error("PLACED → READY should be rejected (illegal transition)")
+	}
+
+	// A different restaurant must not be able to touch this order.
+	otherActor := orders.Actor{UserID: "other-user", EntityID: "other-rest", Role: "restaurant"}
+	_, err = env.Orders.TransitionStatus(ctx, order.ID, otherActor, orders.StatusReady)
+	if err == nil {
+		t.Error("restaurant should not touch an order it does not own")
 	}
 }
 

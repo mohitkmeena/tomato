@@ -185,6 +185,15 @@ func (s *Service) Create(ctx context.Context, customerID, idemKey string, req Cr
 	return result, httpStatus, nil
 }
 
+// Actor identifies the caller. User ID is the users row; Entity ID is the
+// domain row the account acts as (riders.id / restaurants.id), which is what
+// API paths and ownership columns reference.
+type Actor struct {
+	UserID   string
+	EntityID string
+	Role     string
+}
+
 // --- retrieval -------------------------------------------------------------
 
 // Get returns an order the caller is allowed to see, with items.
@@ -201,13 +210,13 @@ func (s *Service) Get(ctx context.Context, orderID string) (*Order, error) {
 	return order, nil
 }
 
-// GetForActor loads an order and checks ownership for the given role.
-func (s *Service) GetForActor(ctx context.Context, orderID, actorID string, role string) (*Order, error) {
+// GetForActor loads an order and checks ownership for the given actor.
+func (s *Service) GetForActor(ctx context.Context, orderID string, actor Actor) (*Order, error) {
 	order, err := s.Get(ctx, orderID)
 	if err != nil {
 		return nil, err
 	}
-	if !s.canView(order, actorID, role) {
+	if !s.canView(order, actor) {
 		return nil, common.Forbidden("you may only view your own orders")
 	}
 	return order, nil
@@ -224,7 +233,7 @@ type StatusRequest struct {
 //
 // PLACED -> ACCEPTED is refused here: it is owned exclusively by the payment
 // webhook. This is what enforces "never accept an order before payment".
-func (s *Service) TransitionStatus(ctx context.Context, orderID string, actorID string, role string, to Status) (*Order, error) {
+func (s *Service) TransitionStatus(ctx context.Context, orderID string, actor Actor, to Status) (*Order, error) {
 	var result *Order
 
 	err := s.inTx(ctx, func(svc *Service) error {
@@ -232,7 +241,7 @@ func (s *Service) TransitionStatus(ctx context.Context, orderID string, actorID 
 		if err != nil {
 			return err
 		}
-		if !s.canTransition(order, actorID, role, to) {
+		if !s.canTransition(order, actor, to) {
 			return common.Forbidden("you may not perform this status change")
 		}
 
@@ -275,7 +284,7 @@ func (s *Service) TransitionStatus(ctx context.Context, orderID string, actorID 
 		if err := svc.repo.AppendEvent(ctx, orderID, "STATUS_"+string(to), map[string]any{
 			"from":       string(order.Status),
 			"to":         string(to),
-			"actor_role": role,
+			"actor_role": actor.Role,
 		}); err != nil {
 			return err
 		}
@@ -421,33 +430,36 @@ func (s *Service) inTx(ctx context.Context, fn func(*Service) error) error {
 	return nil
 }
 
-func (s *Service) canView(o *Order, actorID, role string) bool {
-	switch role {
+func (s *Service) canView(o *Order, actor Actor) bool {
+	switch actor.Role {
 	case "admin":
 		return true
 	case "customer":
-		return o.CustomerID == actorID
+		return o.CustomerID == actor.UserID
 	case "restaurant":
-		// Restaurant users are checked against their restaurant row by the handler.
-		return true
+		return o.RestaurantID == actor.EntityID
 	case "rider":
-		return o.AssignedRiderID != nil && *o.AssignedRiderID == actorID
+		return o.AssignedRiderID != nil && *o.AssignedRiderID == actor.EntityID
 	default:
 		return false
 	}
 }
 
-func (s *Service) canTransition(o *Order, actorID, role string, to Status) bool {
-	switch role {
+func (s *Service) canTransition(o *Order, actor Actor, to Status) bool {
+	switch actor.Role {
 	case "admin":
 		return true
 	case "restaurant":
-		// Restaurants may only move ACCEPTED -> READY.
-		return to == StatusReady
+		// Restaurants may only move ACCEPTED -> READY, and only their own orders.
+		return to == StatusReady && o.RestaurantID == actor.EntityID
 	case "rider":
+		// A rider may only advance an order they are assigned to.
+		if o.AssignedRiderID == nil || *o.AssignedRiderID != actor.EntityID {
+			return false
+		}
 		return to == StatusPickedUp || to == StatusDelivered
 	case "customer":
-		return to == StatusCancelled && o.Status.Cancellable()
+		return to == StatusCancelled && o.Status.Cancellable() && o.CustomerID == actor.UserID
 	default:
 		return false
 	}

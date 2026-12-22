@@ -109,7 +109,7 @@ func newRider(t *testing.T, capacity int) (userID, riderID string, token string)
 		t.Fatalf("create rider: %v", err)
 	}
 
-	tok, err := env.Issuer.Issue(uid, email, auth.RoleRider)
+	tok, err := env.Issuer.Issue(uid, riderID, email, auth.RoleRider)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -130,7 +130,7 @@ func newCustomer(t *testing.T) (userID, token string) {
 		t.Fatalf("create customer: %v", err)
 	}
 
-	tok, err := env.Issuer.Issue(userID, email, auth.RoleCustomer)
+	tok, err := env.Issuer.Issue(userID, userID, email, auth.RoleCustomer)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -160,7 +160,7 @@ func newRestaurant(t *testing.T, lat, lng float64) (restID, token string) {
 		t.Fatalf("create restaurant: %v", err)
 	}
 
-	tok, err := env.Issuer.Issue(uid, email, auth.RoleRestaurant)
+	tok, err := env.Issuer.Issue(uid, restID, email, auth.RoleRestaurant)
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}

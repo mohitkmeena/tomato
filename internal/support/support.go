@@ -68,9 +68,9 @@ func NewService(ordersSvc *orders.Service, ridersSvc *riders.Service, eta tracki
 }
 
 // Ask answers a customer question about an order using grounded tool calls.
-func (s *Service) Ask(ctx context.Context, actorID, role, orderID, question string) (*Answer, error) {
+func (s *Service) Ask(ctx context.Context, actor orders.Actor, orderID, question string) (*Answer, error) {
 	// Ownership: a customer may only ask about their own orders.
-	order, err := s.orders.GetForActor(ctx, orderID, actorID, role)
+	order, err := s.orders.GetForActor(ctx, orderID, actor)
 	if err != nil {
 		return nil, err
 	}

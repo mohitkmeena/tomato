@@ -28,11 +28,17 @@ func (r Role) Valid() bool {
 	return false
 }
 
-// Claims is the JWT payload. Sub is the user UUID; Role drives RBAC.
+// Claims is the JWT payload.
+//
+// UserID is the users.id. EntityID is the domain entity this account acts as:
+// the riders.id for a rider, the restaurants.id for a restaurant, and equal to
+// UserID for customers and admins. API paths address riders and restaurants by
+// their entity id, so authorization checks compare EntityID, not UserID.
 type Claims struct {
-	UserID string `json:"uid"`
-	Email  string `json:"email"`
-	Role   Role   `json:"role"`
+	UserID   string `json:"uid"`
+	EntityID string `json:"eid"`
+	Email    string `json:"email"`
+	Role     Role   `json:"role"`
 	jwt.RegisteredClaims
 }
 
@@ -52,13 +58,17 @@ func NewTokenIssuer(secret string, expiry time.Duration) *TokenIssuer {
 	}
 }
 
-// Issue produces a signed token for the given user.
-func (t *TokenIssuer) Issue(userID, email string, role Role) (string, error) {
+// Issue produces a signed token for the given user and domain entity.
+func (t *TokenIssuer) Issue(userID, entityID, email string, role Role) (string, error) {
+	if entityID == "" {
+		entityID = userID
+	}
 	now := time.Now()
 	claims := Claims{
-		UserID: userID,
-		Email:  email,
-		Role:   role,
+		UserID:   userID,
+		EntityID: entityID,
+		Email:    email,
+		Role:     role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    t.issuer,
 			Subject:   userID,

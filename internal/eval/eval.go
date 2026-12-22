@@ -188,7 +188,7 @@ func (h *Handlers) createRider(ctx context.Context, db DBTX, capacity int) (*act
 		return nil, err
 	}
 
-	token, err := h.issuer.Issue(userID, email, auth.RoleRider)
+	token, err := h.issuer.Issue(userID, riderID, email, auth.RoleRider)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (h *Handlers) createRestaurant(ctx context.Context, db DBTX, near *nearBox)
 		return nil, err
 	}
 
-	token, err := h.issuer.Issue(userID, email, auth.RoleRestaurant)
+	token, err := h.issuer.Issue(userID, restID, email, auth.RoleRestaurant)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +239,7 @@ func (h *Handlers) createCustomer(ctx context.Context, db DBTX) (*actor, error) 
 		return nil, err
 	}
 
-	token, err := h.issuer.Issue(userID, email, auth.RoleCustomer)
+	token, err := h.issuer.Issue(userID, userID, email, auth.RoleCustomer)
 	if err != nil {
 		return nil, err
 	}

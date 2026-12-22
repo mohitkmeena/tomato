@@ -141,7 +141,8 @@ func (h *RiderHandlers) authorize(w http.ResponseWriter, r *http.Request, riderI
 		common.WriteError(w, common.Forbidden("this endpoint is for riders"))
 		return nil, false
 	}
-	if claims.UserID != riderID {
+	// API paths address riders by riders.id, which is the entity id.
+	if claims.EntityID != riderID {
 		common.WriteError(w, common.Forbidden("you may only act as yourself"))
 		return nil, false
 	}

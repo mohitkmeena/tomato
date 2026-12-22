@@ -71,7 +71,7 @@ func (h *OrderHandlers) Get(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orderID := chi.URLParam(r, "id")
-	order, err := h.svc.GetForActor(r.Context(), orderID, claims.UserID, string(claims.Role))
+	order, err := h.svc.GetForActor(r.Context(), orderID, actorFrom(claims))
 	if err != nil {
 		common.WriteError(w, err)
 		return
@@ -99,8 +99,7 @@ func (h *OrderHandlers) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	orderID := chi.URLParam(r, "id")
-	order, err := h.svc.TransitionStatus(
-		r.Context(), orderID, claims.UserID, string(claims.Role), req.Status)
+	order, err := h.svc.TransitionStatus(r.Context(), orderID, actorFrom(claims), req.Status)
 	if err != nil {
 		common.WriteError(w, err)
 		return
@@ -111,4 +110,13 @@ func (h *OrderHandlers) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		"status": order.Status,
 		"total":  order.Total,
 	})
+}
+
+// actorFrom converts JWT claims into an orders.Actor.
+func actorFrom(c *auth.Claims) orders.Actor {
+	return orders.Actor{
+		UserID:   c.UserID,
+		EntityID: c.EntityID,
+		Role:     string(c.Role),
+	}
 }
