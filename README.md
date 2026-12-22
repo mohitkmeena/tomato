@@ -13,8 +13,11 @@ offer can never be accepted.
 
 ## Contents
 
-- [Architecture](#architecture)
+- [Architecture](ARCHITECTURE.md) (separate document)
 - [Quick start](#quick-start)
+- [Test logins](#test-logins)
+- [Feature status](#feature-status)
+- [AI usage log](#ai-usage-log)
 - [Order lifecycle](#order-lifecycle)
 - [How double assignment is prevented](#how-double-assignment-is-prevented)
 - [How offer expiry works](#how-offer-expiry-works)
@@ -149,6 +152,79 @@ curl http://localhost:8080/ready    # {"checks":{"database":"ok","redis":"ok"}}
 ```
 
 OpenAPI / Swagger UI: **http://localhost:8080/docs**
+
+### Seed test data
+
+```bash
+make seed    # or: go run ./scripts/seed
+```
+
+Creates the documented test accounts, one order, settles payment through the
+real webhook, and marks it READY so dispatch assigns a rider. Uses only the
+public HTTP API.
+
+---
+
+## Test logins
+
+All seeded accounts share the same password. Run `make seed` first.
+
+| Role | Email | Password | Notes |
+|---|---|---|---|
+| Customer | `customer@tomato.test` | `TomatoTest123!` | Creates and tracks orders |
+| Restaurant | `restaurant@tomato.test` | `TomatoTest123!` | Owns `Testaurant` (12.9352, 77.6245) |
+| Rider | `rider@tomato.test` | `TomatoTest123!` | Capacity 2, seeded near the restaurant |
+| Admin | `admin@tomato.test` | `TomatoTest123!` | `GET /api/admin/metrics` |
+
+```bash
+# log in and capture a token
+TOKEN=$(curl -s -X POST localhost:8080/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"customer@tomato.test","password":"TomatoTest123!"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+
+# note: "user.id" in the response is the domain entity id
+# (riders.id / restaurants.id) — that is what all API paths use.
+```
+
+`POST /api/eval/actors` (with `ENABLE_EVAL_ENDPOINTS=true`) generates bulk
+test actors with fresh JWTs for load and concurrency testing.
+
+---
+
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| **M1** Auth, 4 roles, validation, error format | ✅ Done | `internal/auth`, `internal/middleware`, `internal/common` |
+| **M2** State machine + idempotent create | ✅ Done | `internal/orders/state_machine.go` |
+| **M3** Rider locations (Redis GEO, offline) | ✅ Done | `internal/riders`, `internal/cache` |
+| **M4** Async dispatch + expiry + capacity | ✅ Done | `internal/dispatch` |
+| **M5** SSE tracking + ETA | ✅ Done | `internal/tracking` |
+| **M6** Payment webhook (HMAC, idempotent) | ✅ Done | `internal/payments` |
+| **M7** AI support + delay classifier | ✅ Done | `internal/support` |
+| **G1** Concurrency tests (8 scenarios, `-race`) | ✅ Done | `tests/concurrency` |
+| **G2** Simulator (200 orders / 100 riders) | ✅ Done | `scripts/simulator.go` |
+| **Bonus** 2-order route batching | ✅ Done | `internal/dispatch`, `BATCH_ENABLED` |
+| **Bonus** Rate limiting | ✅ Done | `internal/httpserver.RateLimit` |
+| **Bonus** Surge-aware assignment | ❌ Not built | Deferred; see Limitations |
+| HTTP contract tests (auth, errors, SSE framing) | 🚧 Partial | Service-level tests exist; handler tests planned |
+| `tests/load/` directory | ❌ Not present | Simulator covers the load scenario |
+| `location_history` persistence | ❌ Not written | Schema exists; ingest not implemented (see Limitations) |
+| Docker build verification | ✅ Done | `docker compose up --build` verified: 4 containers, seed + dispatch + `/docs` all work |
+| ARCHITECTURE.md | ✅ Done | [ARCHITECTURE.md](ARCHITECTURE.md) |
+
+---
+
+## AI usage log
+
+| Area | How AI was used |
+|---|---|
+| **Architecture & design** | Claude helped shape the modular-monolith layout, the capacity model (`active_load + reserved`), the transactional outbox, and the lock-order convention. Trade-offs were reviewed and decided explicitly (see ARCHITECTURE.md §10). |
+| **Implementation** | Claude wrote the Go source across all modules. Every significant design decision (payment gate strictness, offer capacity reservation, Postgres-as-source-of-truth) was discussed before code was written. |
+| **Testing** | Claude wrote unit, integration and concurrency tests. Bugs found by those tests and by the simulator (capacity leak, expiry rollback, SSE double-delivery, simulator deadlock, register/login ID mismatch) were fixed by Claude and verified against a live stack. |
+| **Documentation** | README.md and ARCHITECTURE.md were written by Claude, grounded in the actual code and measured simulator output — no fabricated numbers. |
+| **What AI did not do** | No code was copied from external projects. No feature is claimed complete without a passing test or a live verification. The deterministic support pipeline (M7) was deliberately built without an LLM so "never invent a status" is guaranteeable. |
 
 ---
 

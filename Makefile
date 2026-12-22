@@ -1,4 +1,4 @@
-.PHONY: build test race vet fmt migrate-up migrate-down run-api run-worker docker-build docker-up docker-down clean sim
+.PHONY: build test race vet fmt tidy migrate-up migrate-down seed run-api run-worker docker-build docker-up docker-down clean sim
 
 # --- development -----------------------------------------------------------
 
@@ -23,7 +23,13 @@ tidy:
 # --- database --------------------------------------------------------------
 
 migrate-up:
-	go run ./cmd/api --migrate-only
+	go run ./cmd/migrate up
+
+migrate-down:
+	go run ./cmd/migrate down
+
+seed:
+	go run ./scripts/seed
 
 # --- local run (requires local Postgres + Redis) ---------------------------
 

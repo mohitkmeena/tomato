@@ -140,9 +140,11 @@ func (h *AuthHandlers) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// user.id is the domain entity id (riders.id / restaurants.id), matching
+	// what API paths address and what Login returns.
 	common.WriteJSON(w, http.StatusCreated, authResponse{
 		Token: token,
-		User:  userSummary{ID: userID, Email: req.Email, Role: createdRole},
+		User:  userSummary{ID: entityID, Email: req.Email, Role: createdRole},
 	})
 }
 

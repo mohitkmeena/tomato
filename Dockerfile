@@ -1,5 +1,6 @@
 # ---- build stage ----
-FROM golang:1.24-alpine AS builder
+# Must match the `go` directive in go.mod (currently 1.27.5).
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /build
 
@@ -24,8 +25,9 @@ WORKDIR /app
 
 COPY --from=builder /bin/api    /app/api
 COPY --from=builder /bin/worker /app/worker
+# The OpenAPI spec is embedded in the api binary (internal/httpserver/openapi.yaml),
+# so it does not need to be copied separately here.
 COPY migrations                 /app/migrations
-COPY api                        /app/api
 
 USER tomato
 
