@@ -49,6 +49,11 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.CORS("*"))
 	r.Use(middleware.RequestBodyLimit(1 << 20)) // 1 MiB request cap
 
+	// Per-IP token bucket. Disabled unless RATE_LIMIT_ENABLED=true.
+	if d.Cfg.RateLimitEnabled {
+		r.Use(RateLimit(d.Cfg.RateLimitRPS, d.Cfg.RateLimitBurst))
+	}
+
 	// --- health ---
 	r.Get("/health", healthHandler(d))
 	r.Get("/ready", readyHandler(d))

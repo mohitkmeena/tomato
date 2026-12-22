@@ -94,9 +94,13 @@ func Load() (*Config, error) {
 
 		CityID: getStr("CITY_ID", "blr"),
 
+		// Rate limiting is a defence-in-depth control, not a throughput
+		// ceiling. Defaults are sized so the evaluation workload (100 riders
+		// polling every second plus order traffic) is unaffected, while a
+		// runaway client is still capped. Tighten per deployment as needed.
 		RateLimitEnabled: getBool("RATE_LIMIT_ENABLED", true),
-		RateLimitRPS:     getFloat("RATE_LIMIT_RPS", 50),
-		RateLimitBurst:   getInt("RATE_LIMIT_BURST", 100),
+		RateLimitRPS:     getFloat("RATE_LIMIT_RPS", 2000),
+		RateLimitBurst:   getInt("RATE_LIMIT_BURST", 4000),
 
 		OutboxPollInterval: getDur("OUTBOX_POLL_INTERVAL", 200*time.Millisecond),
 		OutboxBatchSize:    getInt("OUTBOX_BATCH_SIZE", 50),

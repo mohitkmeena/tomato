@@ -207,8 +207,26 @@ func (s *Service) FindCandidates(ctx context.Context, pickup, dropoff common.Lat
 // TryReserve attempts to create a PENDING offer reserving one capacity slot.
 //
 // Lock order: orders -> riders -> delivery_offers.
+//
+// When batching is enabled and the rider has two free slots, a second READY
+// order near the first order's restaurant is offered alongside it in the same
+// transaction. The second order is only batched if adding its drop-off keeps
+// the route within BatchMaxDetour of the primary route.
 func (s *Service) TryReserve(ctx context.Context, orderID, riderID string) (*riders.Offer, error) {
-	var offer *riders.Offer
+	offers, err := s.TryReserveBatch(ctx, orderID, riderID)
+	if err != nil {
+		return nil, err
+	}
+	if len(offers) == 0 {
+		return nil, nil
+	}
+	return offers[0], nil
+}
+
+// TryReserveBatch reserves the primary order and, if batching applies, one
+// companion order. Returns every offer created (1 or 2).
+func (s *Service) TryReserveBatch(ctx context.Context, orderID, riderID string) ([]*riders.Offer, error) {
+	var created []*riders.Offer
 
 	err := s.inTx(ctx, func(db DBTX) error {
 		orepo := orders.NewRepository(db)
@@ -236,7 +254,7 @@ func (s *Service) TryReserve(ctx context.Context, orderID, riderID string) (*rid
 			return common.Conflict(common.CodeConflict, "rider has no free capacity")
 		}
 
-		// 3. No duplicate offers to the same rider / no live offer.
+		// 3. No live offer for the primary order.
 		hasLive, err := rrepo.HasPendingOrAcceptedOffer(ctx, orderID)
 		if err != nil {
 			return err
@@ -249,11 +267,11 @@ func (s *Service) TryReserve(ctx context.Context, orderID, riderID string) (*rid
 		if err := rrepo.ReserveOfferCapacity(ctx, riderID); err != nil {
 			return err
 		}
-
-		offer, err = rrepo.CreateOffer(ctx, orderID, riderID, time.Now().Add(s.offerTTL))
+		offer, err := rrepo.CreateOffer(ctx, orderID, riderID, time.Now().Add(s.offerTTL))
 		if err != nil {
 			return err
 		}
+		created = append(created, offer)
 
 		if err := orepo.AppendEvent(ctx, orderID, "OFFER_CREATED", map[string]any{
 			"offer_id": offer.ID,
@@ -261,13 +279,84 @@ func (s *Service) TryReserve(ctx context.Context, orderID, riderID string) (*rid
 		}); err != nil {
 			return err
 		}
+
+		// 5. Optional companion order for route batching.
+		if s.batchOn && rd.FreeSlots() > 0 {
+			companion := s.findBatchCompanion(ctx, db, order, riderID)
+			if companion != nil {
+				if err := rrepo.ReserveOfferCapacity(ctx, riderID); err != nil {
+					return nil // primary offer stands; batching is best-effort
+				}
+				coffer, err := rrepo.CreateOffer(ctx, companion.ID, riderID, time.Now().Add(s.offerTTL))
+				if err != nil {
+					// Roll back the companion reservation only.
+					_ = rrepo.ReleaseOfferCapacity(ctx, riderID)
+					return nil
+				}
+				created = append(created, coffer)
+				_ = orepo.AppendEvent(ctx, companion.ID, "OFFER_CREATED", map[string]any{
+					"offer_id":     coffer.ID,
+					"rider_id":     riderID,
+					"batched_with": orderID,
+				})
+				_ = orepo.AppendEvent(ctx, orderID, "BATCH_ATTACHED", map[string]any{
+					"companion_order_id": companion.ID,
+					"offer_id":           coffer.ID,
+				})
+			}
+		}
 		return nil
 	})
 
 	if err != nil {
 		return nil, err
 	}
-	return offer, nil
+	return created, nil
+}
+
+// findBatchCompanion looks for a second READY order that shares a restaurant
+// area with the primary order and does not add too much detour to the route.
+func (s *Service) findBatchCompanion(ctx context.Context, db DBTX, primary *orders.Order, riderID string) *orders.Order {
+	rows, err := db.Query(ctx, `
+		SELECT id, customer_id, restaurant_id, status, total,
+		       delivery_latitude, delivery_longitude, assigned_rider_id,
+		       created_at, updated_at
+		  FROM orders
+		 WHERE status = 'READY'
+		   AND assigned_rider_id IS NULL
+		   AND id <> $1
+		   AND restaurant_id = $2
+		   AND EXISTS (
+		       SELECT 1 FROM delivery_offers d
+		        WHERE d.order_id = orders.id AND d.status = 'PENDING'
+		   ) = FALSE
+		 ORDER BY created_at
+		 LIMIT 20`,
+		primary.ID, primary.RestaurantID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	primaryDrop := primary.DeliveryPoint()
+
+	for rows.Next() {
+		var o orders.Order
+		var riderIDCol *string
+		if err := rows.Scan(&o.ID, &o.CustomerID, &o.RestaurantID, &o.Status,
+			&o.Total, &o.DeliveryLatitude, &o.DeliveryLongitude,
+			&riderIDCol, &o.CreatedAt, &o.UpdatedAt); err != nil {
+			continue
+		}
+		_ = riderIDCol
+
+		// Detour: going primary dropoff -> companion dropoff should stay small.
+		detour := common.HaversineMeters(primaryDrop, o.DeliveryPoint())
+		if detour <= s.batchDet {
+			return &o
+		}
+	}
+	return nil
 }
 
 // ExpireOffer releases a timed-out offer exactly once and re-dispatches.
