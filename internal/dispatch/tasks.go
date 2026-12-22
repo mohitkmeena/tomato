@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/hibiken/asynq"
@@ -96,10 +97,16 @@ func (h *TaskHandlers) HandleDispatch(ctx context.Context, task *asynq.Task) err
 		"attempt", payload.Attempt,
 		"reason", result.Reason)
 
-	// No offer created (no eligible rider, or every candidate raced us and
-	// lost). Re-enqueue with backoff so the order is retried once a rider
-	// frees up. If the order is assigned before the retry runs, the next
-	// Dispatch() is a cheap no-op.
+	// Terminal outcomes that need no retry: the order is assigned, already
+	// has a live offer, or is no longer READY (cancelled/delivered). Retry
+	// only when nothing was dispatched and the order still needs a rider.
+	if result.OfferID == "" &&
+		(result.Reason == "already assigned" ||
+			result.Reason == "offer already live" ||
+			strings.Contains(result.Reason, "not READY")) {
+		return nil
+	}
+
 	if result.OfferID == "" {
 		if payload.Attempt >= maxDispatchRetries {
 			h.log.Warn("dispatch: giving up after max retries",

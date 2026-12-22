@@ -78,30 +78,23 @@ func (h *Hub) Subscribe(ctx context.Context, orderID string) (<-chan Event, func
 	return ch, unsub
 }
 
-// Publish fanouts an event to in-process subscribers and across instances
-// through Redis Pub/Sub.
+// Publish sends an event through Redis Pub/Sub. Local subscribers receive it
+// via the bridge, never directly.
+//
+// Delivering exactly one path is deliberate: fanning out both locally and
+// through the bridge would send every event to a local subscriber twice.
 func (h *Hub) Publish(ctx context.Context, orderID, event string, data any) {
-	evt := Event{Name: event, Data: data, At: time.Now().UTC()}
-
-	// Local fanout first: zero latency for subscribers on this instance.
-	h.mu.RLock()
-	for ch := range h.subs[orderID] {
-		select {
-		case ch <- evt:
-		default:
-			// Slow consumer: drop rather than block the publisher.
-			h.log.Debug("tracking subscriber dropped event", "order_id", orderID)
-		}
-	}
-	h.mu.RUnlock()
-
 	if h.rdb == nil {
+		// No Redis: fall back to local-only fanout so tracking still works
+		// in a single-process setup.
+		h.deliverLocal(orderID, Event{Name: event, Data: data, At: time.Now().UTC()})
 		return
 	}
+	now := time.Now().UTC()
 	payload, err := json.Marshal(map[string]any{
 		"event": event,
 		"data":  data,
-		"at":    evt.At,
+		"at":    now,
 	})
 	if err != nil {
 		return
@@ -109,53 +102,43 @@ func (h *Hub) Publish(ctx context.Context, orderID, event string, data any) {
 	h.rdb.Client.Publish(ctx, cache.OrderChannel(orderID), payload)
 }
 
-// StartBridge consumes Redis Pub/Sub and fans into local subscribers.
-// This keeps SSE working across multiple API instances.
+// StartBridge consumes Redis Pub/Sub and fans events into local subscribers.
+// Every API instance runs one bridge, so a client can land on any replica.
 func (h *Hub) StartBridge(ctx context.Context) {
 	if h.rdb == nil {
 		return
 	}
-	for orderID := range h.watchOrders(ctx) {
-		_ = orderID
-	}
-}
 
-func (h *Hub) watchOrders(ctx context.Context) <-chan string {
-	out := make(chan string)
-	go func() {
-		defer close(out)
-		// A psubscribe on order:* covers every order without a per-order
-		// subscription lifecycle.
-		pubsub := h.rdb.Client.PSubscribe(ctx, "order:*")
-		defer pubsub.Close()
+	// A psubscribe on order:* covers every order without a per-order
+	// subscription lifecycle.
+	pubsub := h.rdb.Client.PSubscribe(ctx, "order:*")
+	defer pubsub.Close()
 
-		ch := pubsub.Channel()
-		for {
-			select {
-			case <-ctx.Done():
+	ch := pubsub.Channel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg, ok := <-ch:
+			if !ok {
 				return
-			case msg, ok := <-ch:
-				if !ok {
-					return
-				}
-				orderID := msg.Channel[len("order:"):]
-				var envelope struct {
-					Event string          `json:"event"`
-					Data  json.RawMessage `json:"data"`
-					At    time.Time       `json:"at"`
-				}
-				if err := json.Unmarshal([]byte(msg.Payload), &envelope); err != nil {
-					continue
-				}
-				h.deliverLocal(orderID, Event{
-					Name: envelope.Event,
-					Data: json.RawMessage(envelope.Data),
-					At:   envelope.At,
-				})
 			}
+			orderID := msg.Channel[len("order:"):]
+			var envelope struct {
+				Event string          `json:"event"`
+				Data  json.RawMessage `json:"data"`
+				At    time.Time       `json:"at"`
+			}
+			if err := json.Unmarshal([]byte(msg.Payload), &envelope); err != nil {
+				continue
+			}
+			h.deliverLocal(orderID, Event{
+				Name: envelope.Event,
+				Data: json.RawMessage(envelope.Data),
+				At:   envelope.At,
+			})
 		}
-	}()
-	return out
+	}
 }
 
 func (h *Hub) deliverLocal(orderID string, evt Event) {
@@ -189,8 +172,10 @@ func (p *TrackingPublisher) PublishStatus(ctx context.Context, orderID, status s
 	p.hub.Publish(ctx, orderID, "status", map[string]any{"status": status})
 }
 
-// PublishAssignment emits an assignment event and a fresh ETA.
+// PublishAssignment emits an assignment event and binds the rider to the
+// order so subsequent GPS pings can be routed to the right stream.
 func (p *TrackingPublisher) PublishAssignment(ctx context.Context, orderID, riderID string) {
+	p.BindRiderOrder(ctx, riderID, orderID)
 	p.hub.Publish(ctx, orderID, "assignment", map[string]any{
 		"rider_id": riderID,
 		"status":   "ASSIGNED",
@@ -305,4 +290,18 @@ func (p *TrackingPublisher) CacheOrderSnapshot(ctx context.Context, orderID, sta
 		"total":  total,
 	})
 	p.rdb.Client.Expire(ctx, cache.OrderSnapKey(orderID), cache.TTLOrderSnapshot)
+}
+
+// PublishOrderCreated caches the drop-off coordinate so ETA recalculation on
+// the location hot path never needs a database read.
+func (p *TrackingPublisher) PublishOrderCreated(ctx context.Context, orderID string, status string, total int, lat, lng float64) {
+	p.CacheOrderDropoff(ctx, orderID, lat, lng)
+	p.CacheOrderSnapshot(ctx, orderID, status, total)
+}
+
+// PublishStatusWithSnapshot emits a status event and refreshes the cached
+// snapshot so subsequent reads stay accurate.
+func (p *TrackingPublisher) PublishStatusWithSnapshot(ctx context.Context, orderID, status string, total int) {
+	p.CacheOrderSnapshot(ctx, orderID, status, total)
+	p.PublishStatus(ctx, orderID, status)
 }

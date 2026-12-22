@@ -572,7 +572,7 @@ is best-effort — a failure to create the companion offer never blocks the
 primary, and the companion reservation is released if its offer cannot be
 created.
 
-Verified at 200 orders / 100 riders: 50 batched pairs, 0 double assignments,
+Verified at 200 orders / 100 riders: 62 batched pairs, 0 double assignments,
 0 capacity violations.
 
 ### Rate limiting
@@ -612,26 +612,27 @@ What it does:
 ```
 orders created       : 200
 orders ready         : 200
-orders assigned      : 192
-orders delivered     : 192
-offer accepts        : 192
+orders assigned      : 200
+orders delivered     : 200
+offer accepts        : 200
 location pings sent  : 2400
-dispatch samples     : 192
-avg dispatch latency : 1.634s
-p95 dispatch latency : 4.047s
+dispatch samples     : 200
+avg dispatch latency : 1.058s
+p95 dispatch latency : 1.087s
 failed assignments   : 0
 duplicate assignments: 0
 capacity violations  : 0
-batched pairs        : 50
 ```
 
-Database state after that run: `active_load = 0`, `reserved_capacity = 0`,
-192 `RIDER_SLOT_RELEASED` events, 0 double assignments, 0 orders with more
-than one accepted offer.
+Database state after that run (queried directly):
 
-Without batching the same workload completes 200/200 assignments. The handful
-left over with batching enabled are orders still inside the dispatch retry
-window when the simulator's accept deadline closes — not invariant violations.
+| Check | Value |
+|---|---|
+| Orders DELIVERED | 200/200 |
+| Double assignments | **0** |
+| `active_load` / `reserved_capacity` | **0 / 0** |
+| `OFFER_CREATED` → `RIDER_ASSIGNED` → `RIDER_SLOT_RELEASED` | 200 → 200 → 200 |
+| `BATCH_ATTACHED` pairs | 62 |
 
 ---
 

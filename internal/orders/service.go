@@ -28,6 +28,7 @@ type Service struct {
 type EventEmitter interface {
 	PublishStatus(ctx context.Context, orderID string, status string)
 	PublishAssignment(ctx context.Context, orderID, riderID string)
+	PublishOrderCreated(ctx context.Context, orderID, status string, total int, lat, lng float64)
 }
 
 // noopEmitter is used before tracking is wired up.
@@ -35,6 +36,8 @@ type noopEmitter struct{}
 
 func (noopEmitter) PublishStatus(context.Context, string, string)     {}
 func (noopEmitter) PublishAssignment(context.Context, string, string) {}
+func (noopEmitter) PublishOrderCreated(context.Context, string, string, int, float64, float64) {
+}
 
 // NewService builds an order service.
 func NewService(pool DBTX, events EventEmitter, log *slog.Logger) *Service {
@@ -181,7 +184,8 @@ func (s *Service) Create(ctx context.Context, customerID, idemKey string, req Cr
 		return nil, 0, err
 	}
 
-	s.events.PublishStatus(ctx, result.ID, string(StatusPlaced))
+	s.events.PublishOrderCreated(ctx, result.ID, string(StatusPlaced),
+		result.Total, result.DeliveryLatitude, result.DeliveryLongitude)
 	return result, httpStatus, nil
 }
 

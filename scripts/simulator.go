@@ -236,9 +236,8 @@ type metrics struct {
 	SampleErrors         []string
 }
 
+// recordDispatch must be called with m.mu held.
 func (m *metrics) recordDispatch(d time.Duration) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.DispatchLatencies = append(m.DispatchLatencies, d)
 }
 
@@ -641,20 +640,28 @@ func pollOffers(ctx context.Context, c *apiClient, r *riderRef,
 				}
 
 				if astatus == http.StatusOK {
-					m.mu.Lock()
-					m.OfferAccepts++
-					m.mu.Unlock()
-
 					now := time.Now()
+
+					// Claim the order exactly once. Accept is idempotent on
+					// the server, so the same offer can come back 200 on a
+					// later tick; counting it again or spawning another
+					// delivery goroutine would inflate the report.
+					claimed := false
 					if o, ok := byID[off.OrderID]; ok {
+						m.mu.Lock()
 						if o.AssignedAt == nil {
 							o.AssignedAt = &now
+							claimed = true
+							m.OfferAccepts++
 							m.recordDispatch(now.Sub(o.ReadyAt))
 						}
+						m.mu.Unlock()
 					}
 
-					// Rider picks up then delivers.
-					go completeDelivery(ctx, c, r, off.OrderID, m)
+					if claimed {
+						// Rider picks up then delivers.
+						go completeDelivery(ctx, c, r, off.OrderID, m)
+					}
 				} else if astatus == http.StatusConflict {
 					m.mu.Lock()
 					m.OfferRejects++
@@ -711,6 +718,9 @@ func countStatus(orders []*orderRef, status string) int {
 	return n
 }
 
+// countAssigned must be called after the rider goroutines have finished.
+// AssignedAt is written under m.mu during the run; at report time the
+// accept loop has stopped, so a plain read is safe.
 func countAssigned(orders []*orderRef) int {
 	n := 0
 	for _, o := range orders {

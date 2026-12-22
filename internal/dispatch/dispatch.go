@@ -165,13 +165,17 @@ func (s *Service) FindCandidates(ctx context.Context, pickup, dropoff common.Lat
 	}
 
 	// GEOSEARCH returns rider ids sorted by distance from the pickup point.
+	//
+	// COUNT is deliberately much larger than the number of riders we intend to
+	// use: the offline and capacity filters below discard most of the slice,
+	// and a small COUNT lets a cluster of stale entries crowd out a live rider.
 	names, err := s.rdb.Client.GeoSearch(ctx, s.rdb.GeoKey(), &redis.GeoSearchQuery{
 		Longitude:  pickup.Lng,
 		Latitude:   pickup.Lat,
 		Radius:     s.radius,
 		RadiusUnit: "m",
 		Sort:       "ASC",
-		Count:      25,
+		Count:      200,
 	}).Result()
 	if err != nil {
 		return nil, fmt.Errorf("geo search: %w", err)

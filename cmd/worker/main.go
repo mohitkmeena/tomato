@@ -134,7 +134,7 @@ func main() {
 	go relay.Run(ctx)
 
 	// --- offline sweeper (secondary; primary check is at candidate selection) ---
-	go offlineSweeper(ctx, db, log, cfg.RiderOfflineTimeout)
+	go offlineSweeper(ctx, db, rdb, log, cfg.RiderOfflineTimeout)
 
 	log.Info("worker starting",
 		"concurrency", cfg.DispatchWorkerConcurrency,
@@ -149,10 +149,11 @@ func main() {
 	log.Info("worker stopped cleanly")
 }
 
-// offlineSweeper periodically marks quiet riders offline in Postgres so admin
-// views and metrics stay accurate. Dispatch never relies on this alone — it
-// checks last_seen at candidate selection time.
-func offlineSweeper(ctx context.Context, db *database.DB, log *slog.Logger, timeout time.Duration) {
+// offlineSweeper marks quiet riders offline in Postgres and evicts them from
+// the Redis GEO index so stale members cannot crowd out live riders in
+// candidate searches. Dispatch never relies on this alone — it checks
+// last_seen at candidate selection time.
+func offlineSweeper(ctx context.Context, db *database.DB, rdb *cache.Redis, log *slog.Logger, timeout time.Duration) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 
@@ -161,27 +162,49 @@ func offlineSweeper(ctx context.Context, db *database.DB, log *slog.Logger, time
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			n, err := markOffline(ctx, db, timeout)
+			ids, err := markOffline(ctx, db, timeout)
 			if err != nil {
 				log.Error("offline sweep failed", "error", err)
-			} else if n > 0 {
-				log.Info("marked riders offline", "count", n)
+				continue
 			}
+			if len(ids) == 0 {
+				continue
+			}
+			// Evict from GEO so the index does not accumulate dead members.
+			if rdb != nil {
+				members := make([]any, len(ids))
+				for i, id := range ids {
+					members[i] = id
+				}
+				rdb.Client.ZRem(ctx, rdb.GeoKey(), members...)
+			}
+			log.Info("marked riders offline and evicted from GEO", "count", len(ids))
 		}
 	}
 }
 
-func markOffline(ctx context.Context, db *database.DB, timeout time.Duration) (int64, error) {
-	tag, err := db.Pool.Exec(ctx, `
+func markOffline(ctx context.Context, db *database.DB, timeout time.Duration) ([]string, error) {
+	rows, err := db.Pool.Query(ctx, `
 		UPDATE riders
 		   SET status = 'offline', updated_at = now()
 		 WHERE status <> 'offline'
-		   AND (last_seen_at IS NULL OR last_seen_at < now() - $1::interval)`,
+		   AND (last_seen_at IS NULL OR last_seen_at < now() - $1::interval)
+		RETURNING id`,
 		timeout.String())
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return tag.RowsAffected(), nil
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // asynqLogger adapts slog to asynq's Logger interface.

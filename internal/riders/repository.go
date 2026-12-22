@@ -86,18 +86,30 @@ func (r *Repository) TouchLastSeen(ctx context.Context, id string, status string
 	return err
 }
 
-// MarkOffline flips riders that have gone quiet.
-func (r *Repository) MarkOffline(ctx context.Context, olderThan time.Duration) (int64, error) {
-	tag, err := r.db.Exec(ctx, `
+// MarkOffline flips riders that have gone quiet and returns their ids so the
+// caller can evict them from the Redis GEO index.
+func (r *Repository) MarkOffline(ctx context.Context, olderThan time.Duration) ([]string, error) {
+	rows, err := r.db.Query(ctx, `
 		UPDATE riders
 		   SET status = 'offline', updated_at = now()
 		 WHERE status <> 'offline'
-		   AND (last_seen_at IS NULL OR last_seen_at < now() - $1::interval)`,
+		   AND (last_seen_at IS NULL OR last_seen_at < now() - $1::interval)
+		RETURNING id`,
 		olderThan.String())
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return tag.RowsAffected(), nil
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // --- capacity --------------------------------------------------------------
