@@ -1,0 +1,516 @@
+openapi: "3.0.3"
+info:
+  title: Tomato Food Delivery API
+  description: |
+    Production-style food delivery backend for a single city.
+
+    ## Authentication
+    Register and login to obtain a JWT. Send it as `Authorization: Bearer <token>`.
+
+    The SSE tracking endpoint also accepts `?token=<jwt>` because EventSource
+    cannot set headers.
+
+    ## Error format
+    Every error uses:
+    ```json
+    {"error": {"code": "VALIDATION_ERROR", "message": "…", "details": {}}}
+    ```
+
+    ## Order state machine
+    ```
+    PLACED --payment.succeeded--> ACCEPTED --restaurant--> READY --rider--> PICKED_UP --rider--> DELIVERED
+    ```
+    PLACED → ACCEPTED is performed exclusively by the payment webhook.
+  version: "1.0.0"
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Auth
+  - name: Orders
+  - name: Riders
+  - name: Tracking
+  - name: Payments
+  - name: Support
+  - name: Eval
+  - name: Health
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness probe
+      responses:
+        "200":
+          description: Process is alive
+
+  /ready:
+    get:
+      tags: [Health]
+      summary: Readiness probe
+      responses:
+        "200":
+          description: All dependencies reachable
+        "503":
+          description: One or more dependencies unreachable
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, role]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                role:
+                  type: string
+                  enum: [customer, restaurant, rider, admin]
+                restaurant_name: { type: string }
+                lat: { type: number }
+                lng: { type: number }
+                capacity: { type: integer, default: 2 }
+      responses:
+        "201":
+          description: User created, JWT issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "409":
+          description: Email already registered
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string }
+                password: { type: string }
+      responses:
+        "200":
+          description: JWT issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          description: Invalid credentials
+
+  /api/orders:
+    post:
+      tags: [Orders]
+      summary: Create an order (idempotent)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [restaurant_id, items, delivery_location]
+              properties:
+                restaurant_id: { type: string, format: uuid }
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [name, quantity, unit_price]
+                    properties:
+                      name: { type: string }
+                      quantity: { type: integer, minimum: 1 }
+                      unit_price: { type: integer, minimum: 0 }
+                delivery_location:
+                  type: object
+                  required: [lat, lng]
+                  properties:
+                    lat: { type: number, minimum: -90, maximum: 90 }
+                    lng: { type: number, minimum: -180, maximum: 180 }
+      responses:
+        "201":
+          description: Order created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrderCreated" }
+        "200":
+          description: Idempotent replay of a prior create
+        "409":
+          description: Idempotency key reused with a different body
+
+  /api/orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Get an order
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Order details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "403":
+          description: Not your order
+        "404":
+          description: Order not found
+
+  /api/orders/{id}/status:
+    post:
+      tags: [Orders]
+      summary: Transition order status
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [ACCEPTED, READY, PICKED_UP, DELIVERED, CANCELLED]
+      responses:
+        "200":
+          description: Transition applied
+        "409":
+          description: Illegal transition or payment required
+
+  /api/orders/{id}/track:
+    get:
+      tags: [Tracking]
+      summary: SSE live tracking stream
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: token
+          in: query
+          description: Alternative to Authorization header for EventSource
+          schema: { type: string }
+      responses:
+        "200":
+          description: |
+            SSE stream. Events: `status`, `location`, `eta`, `assignment`, `heartbeat`.
+            Format:
+            ```
+            event: location
+            data: {"lat":12.9,"lng":77.6,"timestamp":"…"}
+
+            ```
+            Reconnects receive a fresh snapshot immediately.
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/riders/{id}/location:
+    post:
+      tags: [Riders]
+      summary: Ingest a GPS ping
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number }
+                lng: { type: number }
+                heading: { type: number, minimum: 0, maximum: 360 }
+                speed: { type: number, minimum: 0, maximum: 200 }
+      responses:
+        "200":
+          description: Location stored
+
+  /api/riders/{id}/offers:
+    get:
+      tags: [Riders]
+      summary: List active offers for a rider
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Active offers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  offers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        offer_id: { type: string, format: uuid }
+                        order_id: { type: string, format: uuid }
+
+  /api/riders/{id}/offers/{offerId}/accept:
+    post:
+      tags: [Riders]
+      summary: Accept a delivery offer
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: offerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Offer accepted, rider assigned
+        "409":
+          description: Offer expired, already resolved, or order assigned
+
+  /api/riders/{id}/offers/{offerId}/reject:
+    post:
+      tags: [Riders]
+      summary: Reject a delivery offer
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: offerId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Offer rejected
+
+  /api/payments/webhook:
+    post:
+      tags: [Payments]
+      summary: Payment provider webhook (HMAC-signed)
+      description: |
+        Header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`.
+
+        Timestamps outside a 5-minute tolerance are rejected. Duplicate event IDs
+        are processed at most once. The sole path that transitions PLACED → ACCEPTED.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, type, data]
+              properties:
+                id: { type: string }
+                type: { type: string, enum: [payment.succeeded, payment.failed] }
+                data:
+                  type: object
+                  required: [order_id, amount]
+                  properties:
+                    order_id: { type: string, format: uuid }
+                    amount: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Webhook accepted (idempotent)
+        "400":
+          description: Signature invalid, stale, or amount mismatch
+
+  /api/support/ask:
+    post:
+      tags: [Support]
+      summary: Ask a support question about an order
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, question]
+              properties:
+                order_id: { type: string, format: uuid }
+                question: { type: string }
+      responses:
+        "200":
+          description: Grounded answer with tool call log
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SupportAnswer" }
+
+  /api/admin/metrics:
+    get:
+      tags: [Support]
+      summary: Operational counters
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Counter snapshot
+
+  /api/eval/actors:
+    post:
+      tags: [Eval]
+      summary: Create bulk actors for automated testing (flag-gated)
+      description: Requires `ENABLE_EVAL_ENDPOINTS=true`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                riders: { type: integer }
+                restaurants: { type: integer }
+                customers: { type: integer }
+                near:
+                  type: object
+                  properties:
+                    lat: { type: number }
+                    lng: { type: number }
+                rider_capacity: { type: integer, default: 2 }
+      responses:
+        "200":
+          description: Created actors with JWT tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  riders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        token: { type: string }
+                        capacity: { type: integer }
+                  restaurants:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        token: { type: string }
+                  customers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        token: { type: string }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string }
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+            role: { type: string }
+
+    OrderCreated:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, example: PLACED }
+        total: { type: integer, description: "Minor currency units" }
+
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string }
+        total: { type: integer }
+        restaurant_id: { type: string, format: uuid }
+        assigned_rider_id:
+          type: string
+          format: uuid
+          nullable: true
+        delivery_latitude: { type: number }
+        delivery_longitude: { type: number }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              quantity: { type: integer }
+              unit_price: { type: integer }
+
+    SupportAnswer:
+      type: object
+      properties:
+        order_id: { type: string, format: uuid }
+        question: { type: string }
+        answer: { type: string }
+        intent: { type: string }
+        tools_used:
+          type: array
+          items:
+            type: object
+            properties:
+              tool: { type: string }
+              status: { type: string, enum: [ok, unavailable, not_found] }
+              data: { type: object }
+        delay_classification:
+          type: object
+          nullable: true
+          properties:
+            category:
+              type: string
+              enum:
+                - RESTAURANT_PREPARATION_DELAY
+                - RIDER_ASSIGNMENT_DELAY
+                - RIDER_TRAVEL_DELAY
+                - PAYMENT_DELAY
+                - LOCATION_STALE
+                - NO_DELAY
+                - UNKNOWN
+            reason: { type: string }

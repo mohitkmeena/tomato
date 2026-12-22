@@ -1,0 +1,11 @@
+DROP TABLE IF EXISTS location_history;
+DROP TABLE IF EXISTS dispatch_outbox;
+DROP TABLE IF EXISTS order_events;
+DROP TABLE IF EXISTS delivery_offers;
+DROP TABLE IF EXISTS idempotency_keys;
+DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS order_items;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS riders;
+DROP TABLE IF EXISTS restaurants;
+DROP TABLE IF EXISTS users;
