@@ -3,8 +3,6 @@ package httpserver
 import (
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/tomato/tomato/internal/auth"
 	"github.com/tomato/tomato/internal/common"
 	"github.com/tomato/tomato/internal/middleware"
@@ -70,7 +68,10 @@ func (h *OrderHandlers) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orderID := chi.URLParam(r, "id")
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	order, err := h.svc.GetForActor(r.Context(), orderID, actorFrom(claims))
 	if err != nil {
 		common.WriteError(w, err)
@@ -98,7 +99,10 @@ func (h *OrderHandlers) UpdateStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orderID := chi.URLParam(r, "id")
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	order, err := h.svc.TransitionStatus(r.Context(), orderID, actorFrom(claims), req.Status)
 	if err != nil {
 		common.WriteError(w, err)

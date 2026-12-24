@@ -6,8 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/tomato/tomato/internal/common"
 	"github.com/tomato/tomato/internal/middleware"
 	"github.com/tomato/tomato/internal/orders"
@@ -43,7 +41,10 @@ func (h *TrackingHandlers) Track(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orderID := chi.URLParam(r, "id")
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	order, err := h.orders.GetForActor(r.Context(), orderID, actorFrom(claims))
 	if err != nil {
 		common.WriteError(w, err)

@@ -3,8 +3,6 @@ package httpserver
 import (
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/tomato/tomato/internal/auth"
 	"github.com/tomato/tomato/internal/common"
 	"github.com/tomato/tomato/internal/middleware"
@@ -23,7 +21,10 @@ func NewRiderHandlers(svc *riders.Service) *RiderHandlers {
 
 // UpdateLocation handles POST /api/riders/:id/location.
 func (h *RiderHandlers) UpdateLocation(w http.ResponseWriter, r *http.Request) {
-	riderID := chi.URLParam(r, "id")
+	riderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	if _, ok := h.authorize(w, r, riderID); !ok {
 		return
 	}
@@ -46,7 +47,10 @@ func (h *RiderHandlers) UpdateLocation(w http.ResponseWriter, r *http.Request) {
 //
 // Contract: {"offers": [{"offer_id": "...", "order_id": "..."}]}
 func (h *RiderHandlers) ListOffers(w http.ResponseWriter, r *http.Request) {
-	riderID := chi.URLParam(r, "id")
+	riderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	if _, ok := h.authorize(w, r, riderID); !ok {
 		return
 	}
@@ -72,12 +76,18 @@ func (h *RiderHandlers) ListOffers(w http.ResponseWriter, r *http.Request) {
 
 // AcceptOffer handles POST /api/riders/:id/offers/:offerId/accept.
 func (h *RiderHandlers) AcceptOffer(w http.ResponseWriter, r *http.Request) {
-	riderID := chi.URLParam(r, "id")
+	riderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	if _, ok := h.authorize(w, r, riderID); !ok {
 		return
 	}
 
-	offerID := chi.URLParam(r, "offerId")
+	offerID, ok := pathID(w, r, "offerId")
+	if !ok {
+		return
+	}
 	offer, err := h.svc.AcceptOffer(r.Context(), riderID, offerID)
 	if err != nil {
 		common.WriteError(w, err)
@@ -93,12 +103,18 @@ func (h *RiderHandlers) AcceptOffer(w http.ResponseWriter, r *http.Request) {
 
 // RejectOffer handles POST /api/riders/:id/offers/:offerId/reject.
 func (h *RiderHandlers) RejectOffer(w http.ResponseWriter, r *http.Request) {
-	riderID := chi.URLParam(r, "id")
+	riderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	if _, ok := h.authorize(w, r, riderID); !ok {
 		return
 	}
 
-	offerID := chi.URLParam(r, "offerId")
+	offerID, ok := pathID(w, r, "offerId")
+	if !ok {
+		return
+	}
 	if err := h.svc.RejectOffer(r.Context(), riderID, offerID); err != nil {
 		common.WriteError(w, err)
 		return
@@ -109,7 +125,10 @@ func (h *RiderHandlers) RejectOffer(w http.ResponseWriter, r *http.Request) {
 
 // GetLocation handles GET /api/riders/:id/location.
 func (h *RiderHandlers) GetLocation(w http.ResponseWriter, r *http.Request) {
-	riderID := chi.URLParam(r, "id")
+	riderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
 	if _, ok := h.authorize(w, r, riderID); !ok {
 		return
 	}
