@@ -111,7 +111,22 @@ func (s *Service) Process(ctx context.Context, header string, rawBody []byte, no
 	var result *ProcessResult
 
 	err := s.inTx(ctx, func(db DBTX) error {
-		// Claim the event id first. The unique index on provider_event_id is
+		// Check the order exists BEFORE inserting the payment row. Inserting
+		// first would trip the payments.order_id foreign key on an unknown
+		// order and surface as a 500; the contract wants a client-visible
+		// error instead.
+		repo := orders.NewRepository(db)
+		order, err := repo.LockOrder(ctx, event.Data.OrderID)
+		if err != nil {
+			var apiErr *common.APIError
+			if errors.As(err, &apiErr) && apiErr.Code == common.CodeNotFound {
+				return common.New(common.CodeBadRequest, fmt.Sprintf(
+					"order %s does not exist", event.Data.OrderID), 400)
+			}
+			return err
+		}
+
+		// Claim the event id next. The unique index on provider_event_id is
 		// the idempotency boundary: a replay loses the insert and becomes a
 		// no-op.
 		tag, err := db.Exec(ctx, `
@@ -133,12 +148,6 @@ func (s *Service) Process(ctx context.Context, header string, rawBody []byte, no
 			// A failed payment never advances the order.
 			result = &ProcessResult{OrderID: event.Data.OrderID, Status: string(orders.StatusPlaced)}
 			return nil
-		}
-
-		repo := orders.NewRepository(db)
-		order, err := repo.LockOrder(ctx, event.Data.OrderID)
-		if err != nil {
-			return err
 		}
 
 		if order.Total != event.Data.Amount {

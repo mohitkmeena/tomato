@@ -1,0 +1,1301 @@
+{
+  "info": {
+    "name": "Tomato Food Delivery API",
+    "description": "Full API surface for the Tomato food delivery backend.\n\n**Workflow (run in order after import):**\n1. Create actors (Eval → Create Actors) or register/log in accounts (Auth folder)\n2. Create an order (Orders → Create Order) — captures `order_id`, `total`\n3. Pay (Payments → Payment Webhook) — pre-request script signs the HMAC\n4. Restaurant marks READY (Orders → Mark READY)\n5. Rider polls offers (Riders → List Offers) — captures `offer_id`\n6. Rider accepts (Riders → Accept Offer)\n7. Rider advances PICKED_UP → DELIVERED\n8. Stream SSE (Tracking → SSE Live Tracking)\n9. Ask support (Support → Ask)\n\n**Environment:** import `Tomato.postman_environment.json`. Set `base_url` to your deployment.\n\n**Payment signing:** the Payment Webhook request uses a pre-request script that computes `HMAC-SHA256(secret, \"<unix>.<raw body>\")` automatically. No manual signing needed.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{customer_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Fresh timestamp for unique emails and event ids.",
+          "pm.environment.set('timestamp', Date.now().toString());",
+          "",
+          "// Seed an idempotency key only when empty. It must stay STABLE across",
+          "// 'Create Order' and 'Idempotency Key Reuse' so that test can prove",
+          "// 409 IDEMPOTENCY_KEY_REUSED. To start a new order run, clear the value.",
+          "if (!pm.environment.get('idem_key')) {",
+          "    pm.environment.set('idem_key', 'pm-' + Date.now() + '-' + Math.floor(Math.random()*10000));",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "01 · Health",
+      "description": "Liveness and readiness probes. No auth required.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": ["{{base_url}}"],
+              "path": ["health"]
+            },
+            "description": "Returns process liveness."
+          },
+          "response": []
+        },
+        {
+          "name": "Ready",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/ready",
+              "host": ["{{base_url}}"],
+              "path": ["ready"]
+            },
+            "description": "Returns dependency readiness (Postgres + Redis). 503 if any dependency is down."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 · Auth",
+      "description": "Register and login. All subsequent folders use the captured tokens.",
+      "item": [
+        {
+          "name": "Register Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('customer_token', j.token);",
+                  "pm.environment.set('customer_id', j.user.id);",
+                  "console.log('customer_id (entity id) =', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm-customer-{{timestamp}}@tomato.test\",\n  \"password\": \"TomatoTest123!\",\n  \"role\": \"customer\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Creates a customer and captures `customer_token` + `customer_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Register Restaurant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('restaurant_token', j.token);",
+                  "pm.environment.set('restaurant_id', j.user.id);",
+                  "console.log('restaurant_id (entity id) =', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm-restaurant-{{timestamp}}@tomato.test\",\n  \"password\": \"TomatoTest123!\",\n  \"role\": \"restaurant\",\n  \"restaurant_name\": \"Postman Testaurant\",\n  \"lat\": 12.9352,\n  \"lng\": 77.6245\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Creates a restaurant and captures `restaurant_token` + `restaurant_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Register Rider",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('rider_token', j.token);",
+                  "pm.environment.set('rider_id', j.user.id);",
+                  "console.log('rider_id (entity id) =', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm-rider-{{timestamp}}@tomato.test\",\n  \"password\": \"TomatoTest123!\",\n  \"role\": \"rider\",\n  \"capacity\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Creates a rider and captures `rider_token` + `rider_id`."
+          },
+          "response": []
+        },
+        {
+          "name": "Register Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('admin_token', j.token);",
+                  "pm.environment.set('admin_id', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"pm-admin-{{timestamp}}@tomato.test\",\n  \"password\": \"TomatoTest123!\",\n  \"role\": \"admin\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/register",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "register"]
+            },
+            "description": "Creates an admin and captures `admin_token`."
+          },
+          "response": []
+        },
+        {
+          "name": "Login Customer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('customer_token', j.token);",
+                  "pm.environment.set('customer_id', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer@tomato.test\",\n  \"password\": \"TomatoTest123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Login as a seeded account. Works after `make seed`."
+          },
+          "response": []
+        },
+        {
+          "name": "Login Restaurant",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('restaurant_token', j.token);",
+                  "pm.environment.set('restaurant_id', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"restaurant@tomato.test\",\n  \"password\": \"TomatoTest123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Login as the seeded restaurant."
+          },
+          "response": []
+        },
+        {
+          "name": "Login Rider",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('rider_token', j.token);",
+                  "pm.environment.set('rider_id', j.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"rider@tomato.test\",\n  \"password\": \"TomatoTest123!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/auth/login",
+              "host": ["{{base_url}}"],
+              "path": ["api", "auth", "login"]
+            },
+            "description": "Login as the seeded rider."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 · Orders",
+      "description": "Create, read and transition orders. Create requires `Idempotency-Key`.",
+      "item": [
+        {
+          "name": "Create Order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.environment.set('order_id', j.id);",
+                  "pm.environment.set('order_total', j.total);",
+                  "console.log('order_id =', j.id, 'status =', j.status, 'total =', j.total);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurant_id\": \"{{restaurant_id}}\",\n  \"items\": [\n    { \"name\": \"Margherita Pizza\", \"quantity\": 2, \"unit_price\": 250 }\n  ],\n  \"delivery_location\": { \"lat\": 12.9452, \"lng\": 77.6245 }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Creates an order. Captures `order_id` and `order_total`.\n\n**Idempotency:** same key + same body returns 200 with the original order. Same key + different body returns 409. Set `idem_key` in the environment to control replay behaviour."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Order",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}"]
+            },
+            "description": "Returns order details. Customers see their own; restaurants see their own; riders see assigned orders."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark READY (restaurant)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "console.log('status =', j.status);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{restaurant_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"READY\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "ACCEPTED → READY. Triggers async dispatch (transactional outbox). Requires payment first.\n\n**Errors:** 409 PAYMENT_REQUIRED if not paid, 409 INVALID_STATE_TRANSITION if order is not ACCEPTED."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark PICKED_UP (rider)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"PICKED_UP\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "READY → PICKED_UP. Only the assigned rider can do this."
+          },
+          "response": []
+        },
+        {
+          "name": "Mark DELIVERED (rider)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"DELIVERED\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "PICKED_UP → DELIVERED. Releases the rider's capacity slot."
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel Order (customer)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"CANCELLED\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "PLACED or ACCEPTED → CANCELLED. READY and later cannot be cancelled."
+          },
+          "response": []
+        },
+        {
+          "name": "Attempt Illegal Transition (should 409)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{restaurant_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"DELIVERED\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "Negative test: ACCEPTED → DELIVERED is illegal. Expect `409 INVALID_STATE_TRANSITION`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 · Payments",
+      "description": "Mock payment provider webhook. The pre-request script computes the HMAC signature automatically.",
+      "item": [
+        {
+          "name": "Payment Webhook (signed)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign the request body as the payment provider would:",
+                  "//   HMAC-SHA256(secret, \"<unix seconds>.<raw body>\")",
+                  "const secret = pm.environment.get('webhook_secret') || 'whsec_aiopen_r2_test';",
+                  "const body = pm.request.body.raw;",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "const msg = t + '.' + body;",
+                  "const sig = CryptoJS.HmacSHA256(msg, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });",
+                  "console.log('X-Signature =', 't=' + t + ',v1=' + sig);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "console.log('payment response:', JSON.stringify(j));",
+                  "pm.test('webhook accepted', () => pm.response.to.have.status(200));",
+                  "pm.test('not a duplicate (first send)', () => pm.expect(j.duplicate).to.be.false);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_pm_{{timestamp}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"order_id\": \"{{order_id}}\",\n    \"amount\": {{order_total}}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/payments/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "payments", "webhook"]
+            },
+            "description": "Settles payment and transitions PLACED → ACCEPTED.\n\n**Signature** is computed automatically in the pre-request script:\n```\nX-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>\n```\n\nSet `webhook_secret` in the environment (default `whsec_aiopen_r2_test`).\n\n**Duplicate send** with the same `id` returns `200 {\"duplicate\": true}` — no state change."
+          },
+          "response": []
+        },
+        {
+          "name": "Payment Webhook Replay (same event id)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('replay is idempotent', () => pm.expect(j.duplicate).to.be.true);",
+                  "pm.test('still 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_pm_{{timestamp}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"order_id\": \"{{order_id}}\",\n    \"amount\": {{order_total}}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/payments/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "payments", "webhook"]
+            },
+            "description": "Sends the **same event id** again. Must return `200 {\"duplicate\": true}` with no state change. Uses the same `{{timestamp}}`-based id — run immediately after the previous request.\n\n**Note:** change `evt_pm_{{timestamp}}` manually to a fixed value if you want to force a replay across runs."
+          },
+          "response": []
+        },
+        {
+          "name": "Forged Signature (should 400)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Deliberately sign with the WRONG secret to prove forgery is rejected.",
+                  "const body = pm.request.body.raw;",
+                  "const t = Math.floor(Date.now() / 1000);",
+                  "const msg = t + '.' + body;",
+                  "const sig = CryptoJS.HmacSHA256(msg, 'wrong-secret-attacker').toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('forged signature rejected', () => pm.response.to.have.status(400));",
+                  "const j = pm.response.json();",
+                  "pm.test('error code is BAD_REQUEST', () => pm.expect(j.error.code).to.eql('BAD_REQUEST'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_forged_{{timestamp}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"order_id\": \"{{order_id}}\",\n    \"amount\": {{order_total}}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/payments/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "payments", "webhook"]
+            },
+            "description": "Negative test: signs with an attacker secret. Expect `400 BAD_REQUEST`."
+          },
+          "response": []
+        },
+        {
+          "name": "Stale Timestamp (should 400)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sign with a timestamp 10 minutes in the past (outside the 5-minute tolerance).",
+                  "const secret = pm.environment.get('webhook_secret') || 'whsec_aiopen_r2_test';",
+                  "const body = pm.request.body.raw;",
+                  "const t = Math.floor(Date.now() / 1000) - 600;",
+                  "const msg = t + '.' + body;",
+                  "const sig = CryptoJS.HmacSHA256(msg, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('stale timestamp rejected', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_stale_{{timestamp}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"order_id\": \"{{order_id}}\",\n    \"amount\": {{order_total}}\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/payments/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "payments", "webhook"]
+            },
+            "description": "Negative test: signature is valid but the timestamp is 10 minutes old. Expect `400`."
+          },
+          "response": []
+        },
+        {
+          "name": "Amount Mismatch (should 400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('amount mismatch rejected', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": \"evt_amt_{{timestamp}}\",\n  \"type\": \"payment.succeeded\",\n  \"data\": {\n    \"order_id\": \"{{order_id}}\",\n    \"amount\": 99999\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/payments/webhook",
+              "host": ["{{base_url}}"],
+              "path": ["api", "payments", "webhook"]
+            },
+            "description": "Negative test: valid signature but `amount` does not match `order.total`. Expect `400`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 · Riders",
+      "description": "Location updates and delivery offers. Rider endpoints require `rider_token` and the `rider_id` path segment must match the token's entity id.",
+      "item": [
+        {
+          "name": "Send Location Ping",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ping accepted', () => pm.response.to.have.status(200));",
+                  "pm.test('ok is true', () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 12.9352,\n  \"lng\": 77.6245,\n  \"heading\": 90,\n  \"speed\": 15\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/location",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "location"]
+            },
+            "description": "Ingests a GPS ping. Hot path: Redis GEO pipeline, no Postgres write.\n\nRiders should ping every 5 seconds. Silent riders are considered offline after 60s and will not receive offers."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Location",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/location",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "location"]
+            },
+            "description": "Returns the latest GPS position from Redis."
+          },
+          "response": []
+        },
+        {
+          "name": "List Offers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('has offers array', () => pm.expect(j).to.have.property('offers'));",
+                  "if (j.offers && j.offers.length > 0) {",
+                  "    pm.environment.set('offer_id', j.offers[0].offer_id);",
+                  "    pm.environment.set('offered_order_id', j.offers[0].order_id);",
+                  "    console.log('offer_id =', j.offers[0].offer_id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/offers",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "offers"]
+            },
+            "description": "Returns pending offers for this rider.\n\n```json\n{\"offers\": [{\"offer_id\": \"...\", \"order_id\": \"...\"}]}\n```\n\nCaptures `offer_id` and `offered_order_id`. Run after the order is READY and the worker has dispatched."
+          },
+          "response": []
+        },
+        {
+          "name": "Accept Offer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('accepted', () => pm.expect(j.status).to.eql('ACCEPTED'));",
+                  "pm.test('assigned order matches', () => pm.expect(j.order_id).to.eql(pm.environment.get('offered_order_id')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "accept"]
+            },
+            "description": "Accepts a delivery offer. Atomically reserves capacity and assigns the order.\n\n**Errors:**\n- `409 OFFER_EXPIRED` — offer deadline passed (30s)\n- `409 CONFLICT` — already assigned or already resolved\n- `403 FORBIDDEN` — offer belongs to a different rider"
+          },
+          "response": []
+        },
+        {
+          "name": "Reject Offer",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/reject",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "reject"]
+            },
+            "description": "Rejects an offer. Releases the capacity reservation and triggers redispatch to the next candidate."
+          },
+          "response": []
+        },
+        {
+          "name": "Accept After Expiry (should 409)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/accept",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "accept"]
+            },
+            "description": "Negative test: run **after the 30-second offer window** has passed. Expect `409 OFFER_EXPIRED`.\n\nThe accept path checks `expires_at > now()` against the database clock — a late accept is rejected even if the expiry job has not run."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 · Tracking",
+      "description": "SSE live tracking. Use Postman's SSE support (New → SSE Request) or `curl -N`.",
+      "item": [
+        {
+          "name": "SSE Live Tracking",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/track",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "track"]
+            },
+            "description": "Server-Sent Events stream. On connect you get a `status` snapshot, then live `status`, `assignment`, `location`, `eta` and `heartbeat` events.\n\n**In Postman:** create a New → SSE Request and paste the URL + `Authorization: Bearer {{customer_token}}` header.\n\n**In curl:**\n```\ncurl -N -H \"Authorization: Bearer {{customer_token}}\" {{base_url}}/api/orders/{{order_id}}/track\n```\n\n**Reconnect:** the stream sends a fresh snapshot immediately, then resumes live events.\n\n**Events:**\n- `status` — status, id, assigned_rider_id, total, created_at\n- `assignment` — rider_id, status ASSIGNED\n- `location` — rider_id, lat, lng, timestamp\n- `eta` — eta_minutes, basis straight_line_estimate\n- `heartbeat` — ts every 15s"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 · Support",
+      "description": "AI support grounded in real order data via tool calls. Never invents a status.",
+      "item": [
+        {
+          "name": "Where is my order?",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('has answer', () => pm.expect(j).to.have.property('answer'));",
+                  "pm.test('has tools_used', () => pm.expect(j).to.have.property('tools_used'));",
+                  "pm.test('intent recognised', () => pm.expect(j.intent).to.eql('where_is_my_order'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"question\": \"Where is my order?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/support/ask",
+              "host": ["{{base_url}}"],
+              "path": ["api", "support", "ask"]
+            },
+            "description": "Returns a grounded answer plus the tool calls used to produce it.\n\nEvery factual statement comes from a tool result (`GetOrderDetails`, `GetOrderStatus`, `GetAssignedRider`, `GetLatestRiderLocation`, `CalculateETA`, `GetOrderTimeline`). If there is no rider, the answer says so."
+          },
+          "response": []
+        },
+        {
+          "name": "Why is it late?",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('has delay_classification', () => pm.expect(j).to.have.property('delay_classification'));",
+                  "console.log('delay:', JSON.stringify(j.delay_classification));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"question\": \"Why is it late?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/support/ask",
+              "host": ["{{base_url}}"],
+              "path": ["api", "support", "ask"]
+            },
+            "description": "Returns a delay classification:\n`RESTAURANT_PREPARATION_DELAY`, `RIDER_ASSIGNMENT_DELAY`, `RIDER_TRAVEL_DELAY`, `PAYMENT_DELAY`, `LOCATION_STALE`, `NO_DELAY`, `UNKNOWN`."
+          },
+          "response": []
+        },
+        {
+          "name": "Has my rider picked it up?",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"question\": \"Has my rider picked it up?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/support/ask",
+              "host": ["{{base_url}}"],
+              "path": ["api", "support", "ask"]
+            },
+            "description": "Answers from `GetOrderStatus` and `GetAssignedRider` tool results."
+          },
+          "response": []
+        },
+        {
+          "name": "Estimated delivery time?",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{order_id}}\",\n  \"question\": \"What is the estimated delivery time?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/support/ask",
+              "host": ["{{base_url}}"],
+              "path": ["api", "support", "ask"]
+            },
+            "description": "Uses `CalculateETA`. Straight-line estimate, documented as such."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08 · Admin",
+      "description": "Admin-only operational metrics.",
+      "item": [
+        {
+          "name": "Get Metrics",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('has counters', () => pm.expect(j).to.have.property('counters'));",
+                  "console.log('counters:', JSON.stringify(j.counters));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{admin_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/admin/metrics",
+              "host": ["{{base_url}}"],
+              "path": ["api", "admin", "metrics"]
+            },
+            "description": "Returns order counts by status, pending offers, and online riders.\n\nRequires `admin_token`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09 · Eval (flag-gated)",
+      "description": "Bulk actor generation for automated testing. Requires `ENABLE_EVAL_ENDPOINTS=true`.",
+      "item": [
+        {
+          "name": "Create Actors",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('has riders', () => pm.expect(j).to.have.property('riders'));",
+                  "pm.test('has restaurants', () => pm.expect(j).to.have.property('restaurants'));",
+                  "pm.test('has customers', () => pm.expect(j).to.have.property('customers'));",
+                  "if (j.riders && j.riders.length > 0) {",
+                  "    pm.environment.set('rider_token', j.riders[0].token);",
+                  "    pm.environment.set('rider_id', j.riders[0].id);",
+                  "    console.log('rider[0] id =', j.riders[0].id, 'capacity =', j.riders[0].capacity);",
+                  "}",
+                  "if (j.restaurants && j.restaurants.length > 0) {",
+                  "    pm.environment.set('restaurant_token', j.restaurants[0].token);",
+                  "    pm.environment.set('restaurant_id', j.restaurants[0].id);",
+                  "}",
+                  "if (j.customers && j.customers.length > 0) {",
+                  "    pm.environment.set('customer_token', j.customers[0].token);",
+                  "    pm.environment.set('customer_id', j.customers[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"riders\": 5,\n  \"restaurants\": 2,\n  \"customers\": 10,\n  \"near\": {\n    \"lat\": 12.9352,\n    \"lng\": 77.6245\n  },\n  \"rider_capacity\": 2\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/eval/actors",
+              "host": ["{{base_url}}"],
+              "path": ["api", "eval", "actors"]
+            },
+            "description": "Creates real DB records, real JWTs, and populates Redis GEO near the given coordinates.\n\n**Response:**\n```json\n{\n  \"riders\": [{\"id\",\"token\",\"capacity\"}],\n  \"restaurants\": [{\"id\",\"token\"}],\n  \"customers\": [{\"id\",\"token\"}]\n}\n```\n\nCaptures the first actor's token + id for each role. Requires `ENABLE_EVAL_ENDPOINTS=true`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10 · Negative / Security",
+      "description": "Prove the guards hold. Each request should return an error.",
+      "item": [
+        {
+          "name": "No Auth (should 401)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}"]
+            },
+            "description": "Expect `401 UNAUTHENTICATED`."
+          },
+          "response": []
+        },
+        {
+          "name": "Wrong Role (should 403)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"status\": \"READY\" }"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/status",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders", "{{order_id}}", "status"]
+            },
+            "description": "Customer tries to mark READY. Expect `403 FORBIDDEN`."
+          },
+          "response": []
+        },
+        {
+          "name": "Other Rider's Offers (should 403)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{base_url}}/api/riders/{{rider_id}}/offers",
+              "host": ["{{base_url}}"],
+              "path": ["api", "riders", "{{rider_id}}", "offers"]
+            },
+            "description": "Customer token on a rider endpoint. Expect `403 FORBIDDEN`."
+          },
+          "response": []
+        },
+        {
+          "name": "Create Order without Idempotency-Key (should 400)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurant_id\": \"{{restaurant_id}}\",\n  \"items\": [\n    { \"name\": \"Pizza\", \"quantity\": 1, \"unit_price\": 100 }\n  ],\n  \"delivery_location\": { \"lat\": 12.9352, \"lng\": 77.6245 }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Expect `400 VALIDATION_ERROR` — `Idempotency-Key` header is required."
+          },
+          "response": []
+        },
+        {
+          "name": "Idempotency Key Reuse with Different Body (should 409)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurant_id\": \"{{restaurant_id}}\",\n  \"items\": [\n    { \"name\": \"DIFFERENT ITEM\", \"quantity\": 1, \"unit_price\": 999 }\n  ],\n  \"delivery_location\": { \"lat\": 12.9352, \"lng\": 77.6245 }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders",
+              "host": ["{{base_url}}"],
+              "path": ["api", "orders"]
+            },
+            "description": "Reuses `{{idem_key}}` with a different request body. Expect `409 IDEMPOTENCY_KEY_REUSED`.\n\n**Run immediately after Create Order** so the key is still live."
+          },
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "timestamp",
+      "value": "",
+      "type": "string",
+      "disabled": true
+    }
+  ]
+}

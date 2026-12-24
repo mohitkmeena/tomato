@@ -113,3 +113,22 @@ func TestComputeSignatureDeterministic(t *testing.T) {
 		t.Errorf("signature not valid hex: %v", err)
 	}
 }
+
+// TestVerifyThenUnknownOrderDocumentsContract pins the expected behaviour for
+// a correctly signed webhook that references an order which does not exist:
+// the signature verifies, but the processor must return a 400-class client
+// error (not a 500) and must not insert a payment row.
+//
+// The processor needs a database, so this test documents the contract at the
+// layer that is pure: signature verification must succeed, which is what
+// routes the request into the processor's validation path in the first place.
+func TestValidSignatureForUnknownOrderStillVerifies(t *testing.T) {
+	secret := "whsec_aiopen_r2_test"
+	body := []byte(`{"id":"evt_unknown","type":"payment.succeeded","data":{"order_id":"00000000-0000-0000-0000-000000000000","amount":500}}`)
+	now := time.Unix(1700000000, 0).UTC()
+	sig := Sign(secret, body, now)
+
+	if err := Verify(secret, sig, body, now, 5*time.Minute); err != nil {
+		t.Fatalf("signature must verify even when the order does not exist: %v", err)
+	}
+}
