@@ -40,6 +40,12 @@ services:
       PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
       PAYMENT_WEBHOOK_TOLERANCE: 5m
       ENABLE_EVAL_ENDPOINTS: "true"
+      # Passes through from the host. Never commit a real key.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Pinned to a real Anthropic model id. Deliberately NOT inherited
+      # from the host: tooling shells export aliases (e.g. "open-large")
+      # that the public Messages API rejects.
+      ANTHROPIC_MODEL: claude-haiku-5-5
       DISPATCH_RADIUS_METERS: "5000"
       OFFER_TIMEOUT: 30s
       RIDER_OFFLINE_TIMEOUT: 60s

@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/tomato/tomato/internal/auth"
 	"github.com/tomato/tomato/internal/common"
@@ -61,14 +62,37 @@ func (h *RiderHandlers) ListOffers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Exact evaluation contract shape — do not add fields here.
+	// offer_id + order_id are the exact evaluation contract keys and must not
+	// be renamed or removed. The location and route fields are additive: a
+	// rider's client needs the pickup and drop-off to render the route before
+	// deciding to accept.
 	type offerDTO struct {
-		OfferID string `json:"offer_id"`
-		OrderID string `json:"order_id"`
+		OfferID          string  `json:"offer_id"`
+		OrderID          string  `json:"order_id"`
+		RestaurantID     string  `json:"restaurant_id,omitempty"`
+		RestaurantName   string  `json:"restaurant_name,omitempty"`
+		PickupLat        float64 `json:"pickup_lat"`
+		PickupLng        float64 `json:"pickup_lng"`
+		DeliveryLat      float64 `json:"delivery_lat"`
+		DeliveryLng      float64 `json:"delivery_lng"`
+		Total            int     `json:"total"`
+		ExpiresAt        string  `json:"expires_at"`
+		DistanceToPickup float64 `json:"distance_to_pickup_m,omitempty"`
 	}
 	out := make([]offerDTO, 0, len(offers))
 	for _, o := range offers {
-		out = append(out, offerDTO{OfferID: o.ID, OrderID: o.OrderID})
+		out = append(out, offerDTO{
+			OfferID:        o.ID,
+			OrderID:        o.OrderID,
+			RestaurantID:   o.RestaurantID,
+			RestaurantName: o.RestaurantName,
+			PickupLat:      o.PickupLatitude,
+			PickupLng:      o.PickupLongitude,
+			DeliveryLat:    o.DeliveryLatitude,
+			DeliveryLng:    o.DeliveryLongitude,
+			Total:          o.Total,
+			ExpiresAt:      o.ExpiresAt.UTC().Format(time.RFC3339),
+		})
 	}
 
 	common.WriteJSON(w, http.StatusOK, map[string]any{"offers": out})

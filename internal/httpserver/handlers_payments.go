@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/tomato/tomato/internal/common"
+	"github.com/tomato/tomato/internal/middleware"
+	"github.com/tomato/tomato/internal/orders"
 	"github.com/tomato/tomato/internal/payments"
 )
 
@@ -57,4 +59,34 @@ func (h *PaymentHandlers) Webhook(w http.ResponseWriter, r *http.Request) {
 		"order_id":  result.OrderID,
 		"status":    result.Status,
 	})
+}
+
+// PayForOrder handles POST /api/orders/{id}/pay.
+//
+// Customer-facing convenience: settles the order by generating and processing
+// a signed provider webhook, then returns that webhook so the caller can see
+// exactly what was sent.
+func (h *PaymentHandlers) PayForOrder(w http.ResponseWriter, r *http.Request) {
+	claims, ok := middleware.ClaimsFromContext(r.Context())
+	if !ok {
+		common.WriteError(w, common.Unauthenticated(""))
+		return
+	}
+
+	orderID, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+
+	result, err := h.svc.PayForOrder(r.Context(), orderID, orders.Actor{
+		UserID:   claims.UserID,
+		EntityID: claims.EntityID,
+		Role:     string(claims.Role),
+	})
+	if err != nil {
+		common.WriteError(w, err)
+		return
+	}
+
+	common.WriteJSON(w, http.StatusOK, result)
 }

@@ -100,10 +100,23 @@ func Conflict(code, msg string) *APIError {
 	return New(code, msg, http.StatusConflict)
 }
 
-func InvalidTransition(from, to string) *APIError {
-	return New(CodeInvalidTransition,
-		fmt.Sprintf("order cannot transition from %s to %s", from, to),
-		http.StatusConflict).WithDetails(map[string]any{"from": from, "to": to})
+func InvalidTransition(from, to string, allowed []string) *APIError {
+	msg := fmt.Sprintf("order cannot transition from %s to %s", from, to)
+
+	details := map[string]any{"from": from, "to": to}
+	if len(allowed) > 0 {
+		details["allowed_next_states"] = allowed
+	}
+
+	// A common mistake is skipping the payment webhook, which is the only
+	// thing that can move PLACED -> ACCEPTED. Say so explicitly rather than
+	// leaving the caller to infer it from the state machine.
+	if from == "PLACED" && (to == "READY" || to == "ACCEPTED") {
+		msg += "; the order must be paid first via POST /api/payments/webhook, " +
+			"which is the only path that sets ACCEPTED"
+	}
+
+	return New(CodeInvalidTransition, msg, http.StatusConflict).WithDetails(details)
 }
 
 func IdempotencyKeyReused() *APIError {

@@ -55,6 +55,12 @@ type Config struct {
 
 	LocationFlushInterval time.Duration
 
+	// AnthropicAPIKey powers the support tool-use loop. When empty the
+	// deterministic support pipeline is used instead. The key is never
+	// logged and never written to the database.
+	AnthropicAPIKey string
+	AnthropicModel  string
+
 	ShutdownTimeout time.Duration
 }
 
@@ -108,6 +114,9 @@ func Load() (*Config, error) {
 		SSEHeartbeatInterval: getDur("SSE_HEARTBEAT_INTERVAL", 15*time.Second),
 
 		LocationFlushInterval: getDur("LOCATION_FLUSH_INTERVAL", 30*time.Second),
+
+		AnthropicAPIKey: getStr("ANTHROPIC_API_KEY", ""),
+		AnthropicModel:  getStr("ANTHROPIC_MODEL", "claude-haiku-4-5"),
 
 		ShutdownTimeout: getDur("SHUTDOWN_TIMEOUT", 15*time.Second),
 	}

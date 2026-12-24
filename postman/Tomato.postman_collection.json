@@ -44,8 +44,12 @@
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/health",
-              "host": ["{{base_url}}"],
-              "path": ["health"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
             },
             "description": "Returns process liveness."
           },
@@ -57,8 +61,12 @@
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/ready",
-              "host": ["{{base_url}}"],
-              "path": ["ready"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ready"
+              ]
             },
             "description": "Returns dependency readiness (Postgres + Redis). 503 if any dependency is down."
           },
@@ -89,7 +97,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -97,8 +108,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/register",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             },
             "description": "Creates a customer and captures `customer_token` + `customer_id`."
           },
@@ -123,7 +140,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -131,8 +151,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/register",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             },
             "description": "Creates a restaurant and captures `restaurant_token` + `restaurant_id`."
           },
@@ -157,7 +183,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -165,8 +194,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/register",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             },
             "description": "Creates a rider and captures `rider_token` + `rider_id`."
           },
@@ -190,7 +225,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -198,8 +236,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/register",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "register"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
             },
             "description": "Creates an admin and captures `admin_token`."
           },
@@ -223,7 +267,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -231,8 +278,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/login",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "login"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
             },
             "description": "Login as a seeded account. Works after `make seed`."
           },
@@ -256,7 +309,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -264,8 +320,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/login",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "login"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
             },
             "description": "Login as the seeded restaurant."
           },
@@ -289,7 +351,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -297,8 +362,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/auth/login",
-              "host": ["{{base_url}}"],
-              "path": ["api", "auth", "login"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
             },
             "description": "Login as the seeded rider."
           },
@@ -330,13 +401,23 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idem_key}}"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -344,8 +425,13 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
             },
             "description": "Creates an order. Captures `order_id` and `order_total`.\n\n**Idempotency:** same key + same body returns 200 with the original order. Same key + different body returns 409. Set `idem_key` in the environment to control replay behaviour."
           },
@@ -357,14 +443,24 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}"
+              ]
             },
             "description": "Returns order details. Customers see their own; restaurants see their own; riders see assigned orders."
           },
@@ -388,12 +484,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{restaurant_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{restaurant_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -401,8 +504,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "ACCEPTED → READY. Triggers async dispatch (transactional outbox). Requires payment first.\n\n**Errors:** 409 PAYMENT_REQUIRED if not paid, 409 INVALID_STATE_TRANSITION if order is not ACCEPTED."
           },
@@ -414,12 +524,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -427,8 +544,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "READY → PICKED_UP. Only the assigned rider can do this."
           },
@@ -440,12 +564,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -453,8 +584,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "PICKED_UP → DELIVERED. Releases the rider's capacity slot."
           },
@@ -466,12 +604,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -479,8 +624,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "PLACED or ACCEPTED → CANCELLED. READY and later cannot be cancelled."
           },
@@ -492,12 +644,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{restaurant_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{restaurant_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -505,10 +664,77 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "Negative test: ACCEPTED → DELIVERED is illegal. Expect `409 INVALID_STATE_TRANSITION`."
+          },
+          "response": []
+        },
+        {
+          "name": "Pay for Order (customer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('order paid', () => pm.response.to.have.status(200));",
+                  "pm.test('status is ACCEPTED', () => pm.expect(j.status).to.eql('ACCEPTED'));",
+                  "pm.test('returns signed webhook', () => pm.expect(j).to.have.property('webhook'));",
+                  "console.log('event_id =', j.event_id);",
+                  "console.log('signed webhook:');",
+                  "if (j.webhook) {",
+                  "    console.log('  X-Signature:', j.webhook.x_signature);",
+                  "    console.log('  body       :', j.webhook.request_body);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/orders/{{order_id}}/pay",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "pay"
+              ]
+            },
+            "description": "Settles the order: generates a signed `payment.succeeded` webhook and runs it through the same code path as POST /api/payments/webhook. Nothing is skipped.\n\n**Response** includes the exact signed webhook the mock provider would send — copy `webhook.x_signature` and `webhook.request_body` to POST them manually to `/api/payments/webhook` if you want to test the external path.\n\n**Repeat calls are idempotent.** Second call returns the order already ACCEPTED without a new payment.\n\nRequires the customer who owns the order (or admin)."
           },
           "response": []
         }
@@ -554,7 +780,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -562,8 +791,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/payments/webhook",
-              "host": ["{{base_url}}"],
-              "path": ["api", "payments", "webhook"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
             },
             "description": "Settles payment and transitions PLACED → ACCEPTED.\n\n**Signature** is computed automatically in the pre-request script:\n```\nX-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>\n```\n\nSet `webhook_secret` in the environment (default `whsec_aiopen_r2_test`).\n\n**Duplicate send** with the same `id` returns `200 {\"duplicate\": true}` — no state change."
           },
@@ -587,7 +822,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -595,8 +833,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/payments/webhook",
-              "host": ["{{base_url}}"],
-              "path": ["api", "payments", "webhook"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
             },
             "description": "Sends the **same event id** again. Must return `200 {\"duplicate\": true}` with no state change. Uses the same `{{timestamp}}`-based id — run immediately after the previous request.\n\n**Note:** change `evt_pm_{{timestamp}}` manually to a fixed value if you want to force a replay across runs."
           },
@@ -634,7 +878,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -642,8 +889,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/payments/webhook",
-              "host": ["{{base_url}}"],
-              "path": ["api", "payments", "webhook"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
             },
             "description": "Negative test: signs with an attacker secret. Expect `400 BAD_REQUEST`."
           },
@@ -680,7 +933,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -688,8 +944,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/payments/webhook",
-              "host": ["{{base_url}}"],
-              "path": ["api", "payments", "webhook"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
             },
             "description": "Negative test: signature is valid but the timestamp is 10 minutes old. Expect `400`."
           },
@@ -711,7 +973,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -719,8 +984,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/payments/webhook",
-              "host": ["{{base_url}}"],
-              "path": ["api", "payments", "webhook"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "payments",
+                "webhook"
+              ]
             },
             "description": "Negative test: valid signature but `amount` does not match `order.total`. Expect `400`."
           },
@@ -750,12 +1021,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -763,8 +1041,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/location",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "location"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "location"
+              ]
             },
             "description": "Ingests a GPS ping. Hot path: Redis GEO pipeline, no Postgres write.\n\nRiders should ping every 5 seconds. Silent riders are considered offline after 60s and will not receive offers."
           },
@@ -776,14 +1061,25 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/location",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "location"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "location"
+              ]
             },
             "description": "Returns the latest GPS position from Redis."
           },
@@ -812,14 +1108,25 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/offers",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "offers"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "offers"
+              ]
             },
             "description": "Returns pending offers for this rider.\n\n```json\n{\"offers\": [{\"offer_id\": \"...\", \"order_id\": \"...\"}]}\n```\n\nCaptures `offer_id` and `offered_order_id`. Run after the order is READY and the worker has dispatched."
           },
@@ -844,12 +1151,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -857,8 +1171,17 @@
             },
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/accept",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "accept"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "offers",
+                "{{offer_id}}",
+                "accept"
+              ]
             },
             "description": "Accepts a delivery offer. Atomically reserves capacity and assigns the order.\n\n**Errors:**\n- `409 OFFER_EXPIRED` — offer deadline passed (30s)\n- `409 CONFLICT` — already assigned or already resolved\n- `403 FORBIDDEN` — offer belongs to a different rider"
           },
@@ -870,12 +1193,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -883,8 +1213,17 @@
             },
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/reject",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "reject"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "offers",
+                "{{offer_id}}",
+                "reject"
+              ]
             },
             "description": "Rejects an offer. Releases the capacity reservation and triggers redispatch to the next candidate."
           },
@@ -896,12 +1235,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{rider_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{rider_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -909,8 +1255,17 @@
             },
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/offers/{{offer_id}}/accept",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "offers", "{{offer_id}}", "accept"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "offers",
+                "{{offer_id}}",
+                "accept"
+              ]
             },
             "description": "Negative test: run **after the 30-second offer window** has passed. Expect `409 OFFER_EXPIRED`.\n\nThe accept path checks `expires_at > now()` against the database clock — a late accept is rejected even if the expiry job has not run."
           },
@@ -928,14 +1283,25 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/track",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "track"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "track"
+              ]
             },
             "description": "Server-Sent Events stream. On connect you get a `status` snapshot, then live `status`, `assignment`, `location`, `eta` and `heartbeat` events.\n\n**In Postman:** create a New → SSE Request and paste the URL + `Authorization: Bearer {{customer_token}}` header.\n\n**In curl:**\n```\ncurl -N -H \"Authorization: Bearer {{customer_token}}\" {{base_url}}/api/orders/{{order_id}}/track\n```\n\n**Reconnect:** the stream sends a fresh snapshot immediately, then resumes live events.\n\n**Events:**\n- `status` — status, id, assigned_rider_id, total, created_at\n- `assignment` — rider_id, status ASSIGNED\n- `location` — rider_id, lat, lng, timestamp\n- `eta` — eta_minutes, basis straight_line_estimate\n- `heartbeat` — ts every 15s"
           },
@@ -967,12 +1333,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -980,8 +1353,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/support/ask",
-              "host": ["{{base_url}}"],
-              "path": ["api", "support", "ask"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "support",
+                "ask"
+              ]
             },
             "description": "Returns a grounded answer plus the tool calls used to produce it.\n\nEvery factual statement comes from a tool result (`GetOrderDetails`, `GetOrderStatus`, `GetAssignedRider`, `GetLatestRiderLocation`, `CalculateETA`, `GetOrderTimeline`). If there is no rider, the answer says so."
           },
@@ -1006,12 +1385,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1019,8 +1405,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/support/ask",
-              "host": ["{{base_url}}"],
-              "path": ["api", "support", "ask"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "support",
+                "ask"
+              ]
             },
             "description": "Returns a delay classification:\n`RESTAURANT_PREPARATION_DELAY`, `RIDER_ASSIGNMENT_DELAY`, `RIDER_TRAVEL_DELAY`, `PAYMENT_DELAY`, `LOCATION_STALE`, `NO_DELAY`, `UNKNOWN`."
           },
@@ -1032,12 +1424,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1045,8 +1444,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/support/ask",
-              "host": ["{{base_url}}"],
-              "path": ["api", "support", "ask"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "support",
+                "ask"
+              ]
             },
             "description": "Answers from `GetOrderStatus` and `GetAssignedRider` tool results."
           },
@@ -1058,12 +1463,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1071,8 +1483,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/support/ask",
-              "host": ["{{base_url}}"],
-              "path": ["api", "support", "ask"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "support",
+                "ask"
+              ]
             },
             "description": "Uses `CalculateETA`. Straight-line estimate, documented as such."
           },
@@ -1103,14 +1521,24 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{admin_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{admin_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/admin/metrics",
-              "host": ["{{base_url}}"],
-              "path": ["api", "admin", "metrics"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "metrics"
+              ]
             },
             "description": "Returns order counts by status, pending offers, and online riders.\n\nRequires `admin_token`."
           },
@@ -1154,7 +1582,10 @@
           "request": {
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1162,8 +1593,14 @@
             },
             "url": {
               "raw": "{{base_url}}/api/eval/actors",
-              "host": ["{{base_url}}"],
-              "path": ["api", "eval", "actors"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "eval",
+                "actors"
+              ]
             },
             "description": "Creates real DB records, real JWTs, and populates Redis GEO near the given coordinates.\n\n**Response:**\n```json\n{\n  \"riders\": [{\"id\",\"token\",\"capacity\"}],\n  \"restaurants\": [{\"id\",\"token\"}],\n  \"customers\": [{\"id\",\"token\"}]\n}\n```\n\nCaptures the first actor's token + id for each role. Requires `ENABLE_EVAL_ENDPOINTS=true`."
           },
@@ -1178,12 +1615,20 @@
         {
           "name": "No Auth (should 401)",
           "request": {
-            "auth": { "type": "noauth" },
+            "auth": {
+              "type": "noauth"
+            },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}"
+              ]
             },
             "description": "Expect `401 UNAUTHENTICATED`."
           },
@@ -1195,12 +1640,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1208,8 +1660,15 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders/{{order_id}}/status",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders", "{{order_id}}", "status"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "{{order_id}}",
+                "status"
+              ]
             },
             "description": "Customer tries to mark READY. Expect `403 FORBIDDEN`."
           },
@@ -1221,14 +1680,25 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "GET",
             "url": {
               "raw": "{{base_url}}/api/riders/{{rider_id}}/offers",
-              "host": ["{{base_url}}"],
-              "path": ["api", "riders", "{{rider_id}}", "offers"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "riders",
+                "{{rider_id}}",
+                "offers"
+              ]
             },
             "description": "Customer token on a rider endpoint. Expect `403 FORBIDDEN`."
           },
@@ -1240,12 +1710,19 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1253,8 +1730,13 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
             },
             "description": "Expect `400 VALIDATION_ERROR` — `Idempotency-Key` header is required."
           },
@@ -1266,13 +1748,23 @@
             "auth": {
               "type": "bearer",
               "bearer": [
-                { "key": "token", "value": "{{customer_token}}", "type": "string" }
+                {
+                  "key": "token",
+                  "value": "{{customer_token}}",
+                  "type": "string"
+                }
               ]
             },
             "method": "POST",
             "header": [
-              { "key": "Content-Type", "value": "application/json" },
-              { "key": "Idempotency-Key", "value": "{{idem_key}}" }
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idem_key}}"
+              }
             ],
             "body": {
               "mode": "raw",
@@ -1280,8 +1772,13 @@
             },
             "url": {
               "raw": "{{base_url}}/api/orders",
-              "host": ["{{base_url}}"],
-              "path": ["api", "orders"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
             },
             "description": "Reuses `{{idem_key}}` with a different request body. Expect `409 IDEMPOTENCY_KEY_REUSED`.\n\n**Run immediately after Create Order** so the key is still live."
           },

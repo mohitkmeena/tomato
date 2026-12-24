@@ -210,12 +210,21 @@ func (r *Repository) CreateOffer(ctx context.Context, orderID, riderID string, e
 }
 
 // ListActiveOffers returns pending offers for a rider.
+// ListActiveOffers returns pending offers for a rider, enriched with the
+// pickup (restaurant) and drop-off (order) coordinates so the rider's client
+// can render the route without a second round trip.
 func (r *Repository) ListActiveOffers(ctx context.Context, riderID string) ([]Offer, error) {
 	rows, err := r.db.Query(ctx, `
-		SELECT `+offerCols+`
-		  FROM delivery_offers
-		 WHERE rider_id = $1 AND status = 'PENDING'
-		 ORDER BY created_at DESC`, riderID)
+		SELECT d.id, d.order_id, d.rider_id, d.status, d.expires_at,
+		       d.created_at, d.responded_at,
+		       o.delivery_latitude, o.delivery_longitude,
+		       o.total,
+		       rst.id, rst.name, rst.latitude, rst.longitude
+		  FROM delivery_offers d
+		  JOIN orders      o   ON o.id   = d.order_id
+		  JOIN restaurants rst ON rst.id = o.restaurant_id
+		 WHERE d.rider_id = $1 AND d.status = 'PENDING'
+		 ORDER BY d.created_at DESC`, riderID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,7 +234,11 @@ func (r *Repository) ListActiveOffers(ctx context.Context, riderID string) ([]Of
 	for rows.Next() {
 		var o Offer
 		if err := rows.Scan(&o.ID, &o.OrderID, &o.RiderID, &o.Status,
-			&o.ExpiresAt, &o.CreatedAt, &o.RespondedAt); err != nil {
+			&o.ExpiresAt, &o.CreatedAt, &o.RespondedAt,
+			&o.DeliveryLatitude, &o.DeliveryLongitude,
+			&o.Total,
+			&o.RestaurantID, &o.RestaurantName, &o.PickupLatitude, &o.PickupLongitude,
+		); err != nil {
 			return nil, err
 		}
 		out = append(out, o)

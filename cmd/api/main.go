@@ -95,6 +95,12 @@ func main() {
 		BatchMaxDetour: cfg.BatchMaxDetourMeters,
 	})
 	supportSvc := support.NewService(orderSvc, riderSvc, etaCfg, log)
+	if cfg.AnthropicAPIKey != "" {
+		supportSvc.WithLLM(support.NewAnthropicClient(cfg.AnthropicAPIKey, cfg.AnthropicModel))
+		log.Info("support: LLM tool-use loop enabled", "model", cfg.AnthropicModel)
+	} else {
+		log.Info("support: using deterministic pipeline (ANTHROPIC_API_KEY not set)")
+	}
 
 	_ = dispatchSvc // dispatch runs in the worker process
 

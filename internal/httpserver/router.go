@@ -78,6 +78,11 @@ func NewRouter(d Deps) http.Handler {
 		r.Get("/api/orders/{id}", oh.Get)
 		r.Post("/api/orders/{id}/status", oh.UpdateStatus)
 
+		// Customer Pay — settles an order by generating + processing a signed
+		// provider webhook. Same guarantees as the external webhook path.
+		ph := NewPaymentHandlers(d.Payments)
+		r.Post("/api/orders/{id}/pay", ph.PayForOrder)
+
 		// Tracking (SSE)
 		th := NewTrackingHandlers(
 			d.Orders,

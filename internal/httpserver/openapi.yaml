@@ -201,6 +201,53 @@ paths:
         "409":
           description: Illegal transition or payment required
 
+  /api/orders/{id}/pay:
+    post:
+      tags: [Payments]
+      summary: Pay for an order (customer-facing)
+      description: |
+        Settles the order by generating a signed `payment.succeeded` webhook and
+        processing it through the **same** code path as `POST /api/payments/webhook`.
+
+        Nothing is skipped: the amount must match `order.total`, and the only
+        state change is `PLACED → ACCEPTED`. Repeat calls are idempotent.
+
+        The response echoes the exact signed webhook the mock provider sends, so
+        you can inspect (or replay) it against `/api/payments/webhook`.
+
+        Requires the customer who owns the order, or an admin.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Order settled (or already settled)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  order_id: { type: string, format: uuid }
+                  status: { type: string, example: ACCEPTED }
+                  amount: { type: integer, description: "Minor currency units" }
+                  event_id: { type: string, example: evt_pay_<uuid> }
+                  webhook:
+                    type: object
+                    nullable: true
+                    description: Present on first settlement; omitted if already paid.
+                    properties:
+                      x_signature: { type: string }
+                      request_body: { type: string }
+                      provider_url: { type: string, example: /api/payments/webhook }
+                      note: { type: string }
+        "403":
+          description: Not your order
+        "404":
+          description: Order not found
+
   /api/orders/{id}/track:
     get:
       tags: [Tracking]

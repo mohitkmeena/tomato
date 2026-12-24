@@ -42,6 +42,15 @@ type Offer struct {
 	ExpiresAt   time.Time  `json:"expires_at"`
 	CreatedAt   time.Time  `json:"created_at"`
 	RespondedAt *time.Time `json:"responded_at,omitempty"`
+
+	// Route context so a rider can see where they are going before accepting.
+	RestaurantID      string  `json:"restaurant_id,omitempty"`
+	RestaurantName    string  `json:"restaurant_name,omitempty"`
+	PickupLatitude    float64 `json:"pickup_lat"`
+	PickupLongitude   float64 `json:"pickup_lng"`
+	DeliveryLatitude  float64 `json:"delivery_lat"`
+	DeliveryLongitude float64 `json:"delivery_lng"`
+	Total             int     `json:"total"`
 }
 
 // OfferStatus enumerates offer lifecycle values.

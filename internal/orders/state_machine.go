@@ -64,11 +64,25 @@ func CanTransition(from, to Status) (bool, string) {
 	return true, ""
 }
 
-// NextStatuses lists the legal successors of from.
+// NextStatuses lists the legal successors of from, in a stable order so the
+// value is safe to embed in an API error response.
 func NextStatuses(from Status) []Status {
-	var out []Status
-	for to := range transitions[from] {
-		out = append(out, to)
+	out := make([]Status, 0, 2)
+	for _, to := range []Status{
+		StatusAccepted, StatusReady, StatusPickedUp, StatusDelivered, StatusCancelled,
+	} {
+		if _, ok := transitions[from][to]; ok {
+			out = append(out, to)
+		}
+	}
+	return out
+}
+
+// StatusStrings converts statuses to strings for JSON encoding.
+func StatusStrings(in []Status) []string {
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		out = append(out, string(s))
 	}
 	return out
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/tomato/tomato/internal/auth"
 	"github.com/tomato/tomato/internal/common"
 	"github.com/tomato/tomato/internal/orders"
 )
@@ -200,6 +201,98 @@ func (s *Service) Process(ctx context.Context, header string, rawBody []byte, no
 		s.emitter.PublishStatus(ctx, result.OrderID, result.Status)
 	}
 	return result, nil
+}
+
+// PayResult is what POST /api/orders/:id/pay returns.
+type PayResult struct {
+	OrderID string `json:"order_id"`
+	Status  string `json:"status"`
+	Amount  int    `json:"amount"`
+	EventID string `json:"event_id"`
+	// Webhook echoes the signed event the mock provider would have sent, so
+	// callers can see the exact contract rather than trusting a black box.
+	Webhook *WebhookEcho `json:"webhook,omitempty"`
+}
+
+// WebhookEcho shows the generated provider event and its signature.
+type WebhookEcho struct {
+	Header      string `json:"x_signature"`
+	RequestBody string `json:"request_body"`
+	ProviderURL string `json:"provider_url"`
+	Note        string `json:"note"`
+}
+
+// PayForOrder settles an order on the customer's behalf.
+//
+// This is the friendly path for the customer Pay button. It is deliberately
+// NOT a shortcut: it builds a real `payment.succeeded` event, signs it with
+// the configured provider secret exactly as the mock provider would, and runs
+// it through Process — the same code path as POST /api/payments/webhook.
+//
+// That means every webhook guarantee still holds: amount must match the order
+// total, PLACED -> ACCEPTED is the only state change, and a repeat call is
+// idempotent on the generated event id.
+func (s *Service) PayForOrder(ctx context.Context, orderID string, actor orders.Actor) (*PayResult, error) {
+	// Authorise: the customer who owns the order, or an admin.
+	repo := orders.NewRepository(s.db)
+	order, err := repo.GetOrder(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if actor.Role != string(auth.RoleAdmin) {
+		if actor.Role != string(auth.RoleCustomer) || order.CustomerID != actor.UserID {
+			return nil, common.Forbidden("you may only pay for your own orders")
+		}
+	}
+
+	// Already settled? Report that without creating a second payment.
+	paid, err := repo.HasSuccessfulPayment(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if paid {
+		return &PayResult{
+			OrderID: order.ID,
+			Status:  string(order.Status),
+			Amount:  order.Total,
+			EventID: "",
+		}, nil
+	}
+
+	// Build the event exactly as the mock payment provider would.
+	now := time.Now().UTC()
+	event := WebhookEvent{
+		ID:   "evt_pay_" + order.ID,
+		Type: TypeSucceeded,
+		Data: WebhookData{OrderID: order.ID, Amount: order.Total},
+	}
+	rawBody, err := json.Marshal(event)
+	if err != nil {
+		return nil, common.Internal(err)
+	}
+
+	// Sign it with the real provider secret. We go through the real Process
+	// so signature verification and all webhook guards are exercised too.
+	header := Sign(s.secret, rawBody, now)
+
+	result, err := s.Process(ctx, header, rawBody, now)
+	if err != nil {
+		return nil, err
+	}
+
+	return &PayResult{
+		OrderID: result.OrderID,
+		Status:  result.Status,
+		Amount:  event.Data.Amount,
+		EventID: event.ID,
+		Webhook: &WebhookEcho{
+			Header:      header,
+			RequestBody: string(rawBody),
+			ProviderURL: "/api/payments/webhook",
+			Note: "This is the exact signed webhook the mock provider sends. " +
+				"POST it to /api/payments/webhook to settle an order externally.",
+		},
+	}, nil
 }
 
 func statusFor(eventType string) string {

@@ -49,17 +49,23 @@ const (
 
 // Service answers support questions from real order data via tool calls.
 //
-// Every factual statement in a response is derived from a ToolResult.
-// If a tool returns unavailable/not_found, the answer says so explicitly.
-// This service never fabricates a status, location or ETA.
+// When an LLM is configured (ANTHROPIC_API_KEY), a real model decides which
+// grounded tools to call and composes the reply from those results alone —
+// so free-form questions are understood rather than pattern-matched.
+//
+// Without a key, a deterministic tool pipeline is used instead. Either way
+// every factual statement comes from a ToolResult: if a tool returns
+// unavailable/not_found, the answer says so explicitly. This service never
+// fabricates a status, location or ETA.
 type Service struct {
 	orders *orders.Service
 	riders *riders.Service
 	eta    tracking.ETAConfig
 	log    *slog.Logger
+	llm    LLMClient // nil => deterministic pipeline
 }
 
-// NewService builds the support service.
+// NewService builds a support service with no LLM (deterministic pipeline).
 func NewService(ordersSvc *orders.Service, ridersSvc *riders.Service, eta tracking.ETAConfig, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
@@ -67,7 +73,48 @@ func NewService(ordersSvc *orders.Service, ridersSvc *riders.Service, eta tracki
 	return &Service{orders: ordersSvc, riders: ridersSvc, eta: eta, log: log}
 }
 
-// Ask answers a customer question about an order using grounded tool calls.
+// WithLLM attaches a model client. When set, Ask uses a real tool-use loop.
+func (s *Service) WithLLM(c LLMClient) *Service {
+	s.llm = c
+	return s
+}
+
+// executeTool dispatches a named grounded tool. It is the ONLY path by which
+// the model learns facts about the order.
+func (s *Service) executeTool(ctx context.Context, order *orders.Order, name string, args map[string]any) (ToolResult, error) {
+	switch name {
+	case "GetOrderDetails":
+		return s.toolGetOrderDetails(order), nil
+	case "GetOrderStatus":
+		return s.toolGetOrderStatus(order), nil
+	case "GetAssignedRider":
+		return s.toolGetAssignedRider(ctx, order), nil
+	case "GetLatestRiderLocation":
+		riderID, _ := args["rider_id"].(string)
+		if riderID == "" && order.AssignedRiderID != nil {
+			riderID = *order.AssignedRiderID
+		}
+		if riderID == "" {
+			return ToolResult{Tool: name, Status: "not_found",
+				Data: map[string]any{"message": "no rider is assigned to this order"}}, nil
+		}
+		return s.toolGetLatestRiderLocation(ctx, riderID), nil
+	case "CalculateETA":
+		return s.toolCalculateETA(ctx, order), nil
+	case "GetOrderTimeline":
+		return s.toolGetOrderTimeline(ctx, order.ID), nil
+	default:
+		return ToolResult{Tool: name, Status: "not_found",
+			Data: map[string]any{"message": "unknown tool"}}, nil
+	}
+}
+
+// Ask answers a customer question about an order.
+//
+// With an LLM configured this runs a real tool-use loop: the model reads the
+// question, decides which grounded tools to call, and composes a reply from
+// those results. That is what lets it handle free-form phrasing instead of
+// pattern-matching keywords.
 func (s *Service) Ask(ctx context.Context, actor orders.Actor, orderID, question string) (*Answer, error) {
 	// Ownership: a customer may only ask about their own orders.
 	order, err := s.orders.GetForActor(ctx, orderID, actor)
@@ -75,30 +122,94 @@ func (s *Service) Ask(ctx context.Context, actor orders.Actor, orderID, question
 		return nil, err
 	}
 
+	// --- model path -------------------------------------------------------
+	if s.llm != nil {
+		out, lerr := s.llm.Answer(ctx, LLMRequest{
+			Question: question,
+			OrderID:  orderID,
+			Status:   string(order.Status),
+			Execute: func(ctx context.Context, tool string, args map[string]any) (ToolResult, error) {
+				return s.executeTool(ctx, order, tool, args)
+			},
+		})
+		if lerr != nil {
+			// Do not silently drop the model failure into a fabricated answer;
+			// fall through to the deterministic pipeline and log it.
+			s.log.Error("support: llm failed, using deterministic pipeline",
+				"order_id", orderID, "error", lerr)
+		} else {
+			intent := out.Intent
+			if intent == "" {
+				intent = "unknown"
+			}
+			// Delay classification only when the caller actually asked about
+			// the order; a greeting gets none.
+			var delay *DelayClass
+			switch intent {
+			case "why_is_it_late", "where_is_my_order":
+				delay = s.classifyDelay(ctx, order, out.Tools)
+			}
+			return &Answer{
+				OrderID:  orderID,
+				Question: question,
+				Answer:   out.Text,
+				Intent:   intent,
+				Tools:    out.Tools,
+				Delay:    delay,
+			}, nil
+		}
+	}
+
+	// --- deterministic fallback -----------------------------------------
 	intent := classifyIntent(question)
 	var tools []ToolResult
 	var answer string
 
 	// Every path runs tools and builds the answer from tool output only.
+	// A greeting or an unrelated question is NOT turned into a fabricated
+	// order status — it gets a plain response naming what we can answer.
 	switch intent {
-	case "where_is_my_order":
+	case IntentWhere:
 		tools, answer = s.whereIsMyOrder(ctx, order)
 
-	case "why_is_it_late":
+	case IntentWhyLate:
 		tools, answer = s.whyIsItLate(ctx, order)
 
-	case "has_rider_picked_up":
+	case IntentPickedUp:
 		tools, answer = s.hasRiderPickedUp(ctx, order)
 
-	case "estimated_delivery":
+	case IntentETA:
 		tools, answer = s.estimatedDelivery(ctx, order)
 
+	case IntentGreeting:
+		// No tools: there is no order question to answer. Say so and show
+		// what we can help with, instead of inventing a status.
+		answer = "Hello! I can tell you about order " + shortID(order.ID) +
+			". Try asking: \"Where is my order?\", \"Why is it late?\", " +
+			"\"Has my rider picked it up?\", or \"What is the estimated delivery time?\""
+
+	case IntentUnsupported:
+		// Still grounded: we only say what we actually know about the order,
+		// and we say that the question itself was not understood.
+		detail := s.toolGetOrderDetails(order)
+		tools = []ToolResult{detail}
+		answer = fmt.Sprintf(
+			"I could not understand that as a question about order %s (current status: %s). "+
+				"I can help with: \"Where is my order?\", \"Why is it late?\", "+
+				"\"Has my rider picked it up?\", or \"What is the estimated delivery time?\"",
+			shortID(order.ID), order.Status)
+
 	default:
-		tools, answer = s.whereIsMyOrder(ctx, order)
+		// Defensive: never fall back to a fabricated order status.
+		answer = "I could not understand that question. I can help with " +
+			"order status, delays, pickup, and delivery estimates."
 	}
 
 	var delay *DelayClass
-	if intent == "why_is_it_late" || intent == "where_is_my_order" {
+	// Delay classification is only meaningful when the caller actually asked
+	// about the order. A greeting or an off-topic question gets none.
+	switch intent {
+	case IntentWhyLate, IntentWhere:
 		delay = s.classifyDelay(ctx, order, tools)
 	}
 
@@ -238,20 +349,52 @@ func (s *Service) toolGetOrderTimeline(ctx context.Context, orderID string) Tool
 
 // --- intents ---------------------------------------------------------------
 
+// Intent values returned by classifyIntent.
+const (
+	IntentWhere       = "where_is_my_order"
+	IntentWhyLate     = "why_is_it_late"
+	IntentPickedUp    = "has_rider_picked_up"
+	IntentETA         = "estimated_delivery"
+	IntentGreeting    = "greeting"
+	IntentUnsupported = "unsupported_question"
+)
+
+// greetingWords are social niceties, not questions about an order.
+var greetingWords = map[string]bool{
+	"hi": true, "hey": true, "hello": true, "yo": true,
+	"thanks": true, "thank": true, "thx": true, "ok": true, "okay": true,
+	"bye": true, "good": true, "morning": true, "evening": true,
+}
+
+// classifyIntent maps a free-text question to a supported intent.
+//
+// The fallback is Unsupported, never a fabricated order status: a greeting or
+// an unrelated question must not be answered as "your order is ...". The only
+// way to reach an order answer is to actually ask about an order.
 func classifyIntent(q string) string {
-	q = strings.ToLower(q)
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return IntentUnsupported
+	}
+
+	// A greeting is not a question about an order.
+	if greetingWords[q] {
+		return IntentGreeting
+	}
+
 	switch {
 	case strings.Contains(q, "why") && (strings.Contains(q, "late") || strings.Contains(q, "delay") || strings.Contains(q, "taking")):
-		return "why_is_it_late"
+		return IntentWhyLate
 	case strings.Contains(q, "pick") && strings.Contains(q, "up"):
-		return "has_rider_picked_up"
+		return IntentPickedUp
 	case strings.Contains(q, "eta") || strings.Contains(q, "estimate") ||
 		strings.Contains(q, "arrive") || strings.Contains(q, "how long"):
-		return "estimated_delivery"
-	case strings.Contains(q, "where"):
-		return "where_is_my_order"
+		return IntentETA
+	case strings.Contains(q, "where") || strings.Contains(q, "status") ||
+		strings.Contains(q, "my order") || strings.Contains(q, "order"):
+		return IntentWhere
 	default:
-		return "where_is_my_order"
+		return IntentUnsupported
 	}
 }
 

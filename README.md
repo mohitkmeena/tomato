@@ -417,6 +417,7 @@ Full specification in [`api/openapi.yaml`](api/openapi.yaml); Swagger UI at
 | `POST` | `/api/orders` | customer | Create order (requires `Idempotency-Key`) |
 | `GET` | `/api/orders/{id}` | owner | Order details |
 | `POST` | `/api/orders/{id}/status` | restaurant / rider / customer / admin | Legal transitions only |
+| `POST` | `/api/orders/{id}/pay` | customer (owner) / admin | Settle payment; generates + processes a signed webhook |
 | `GET` | `/api/orders/{id}/track` | customer | SSE live tracking |
 | `POST` | `/api/riders/{id}/location` | rider (self) | GPS ping |
 | `GET` | `/api/riders/{id}/location` | rider (self) | Latest position |

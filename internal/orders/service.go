@@ -246,7 +246,16 @@ func (s *Service) TransitionStatus(ctx context.Context, orderID string, actor Ac
 			return err
 		}
 		if !s.canTransition(order, actor, to) {
-			return common.Forbidden("you may not perform this status change")
+			// Explain the actual reason rather than a generic "not allowed",
+			// so a client can tell a wrong-token mistake from a not-yet-assigned
+			// order from an illegal transition.
+			return common.Forbidden(hintTransitionDenied(order, actor, to)).WithDetails(map[string]any{
+				"order_status":      string(order.Status),
+				"assigned_rider_id": order.AssignedRiderID,
+				"requested_status":  string(to),
+				"actor_role":        actor.Role,
+				"allowed_next":      StatusStrings(NextStatuses(order.Status)),
+			})
 		}
 
 		// Payment gate: only the webhook moves PLACED -> ACCEPTED.
@@ -259,7 +268,11 @@ func (s *Service) TransitionStatus(ctx context.Context, orderID string, actor Ac
 		if err := ValidateTransition(order.Status, to); err != nil {
 			var te *transitionError
 			if errors.As(err, &te) {
-				return common.InvalidTransition(string(te.From()), string(te.To()))
+				return common.InvalidTransition(
+					string(te.From()),
+					string(te.To()),
+					StatusStrings(NextStatuses(te.From())),
+				)
 			}
 			return err
 		}
@@ -479,6 +492,43 @@ func (s *Service) canTransition(o *Order, actor Actor, to Status) bool {
 		return to == StatusCancelled && o.Status.Cancellable() && o.CustomerID == actor.UserID
 	default:
 		return false
+	}
+}
+
+// hintTransitionDenied explains a FORBIDDEN in terms the caller can act on.
+// The bare "you may not perform this status change" is true but useless: it
+// does not tell a rider that the order is not assigned to them yet, or a
+// restaurant that it is not their order.
+func hintTransitionDenied(o *Order, actor Actor, to Status) string {
+	switch actor.Role {
+	case "rider":
+		if o.AssignedRiderID == nil {
+			return "you are not assigned to this order yet (status " +
+				string(o.Status) + "); accept the delivery offer first"
+		}
+		if *o.AssignedRiderID != actor.EntityID {
+			return "this order is assigned to a different rider"
+		}
+		return "a rider can only mark an order as PICKED_UP or DELIVERED"
+	case "restaurant":
+		if o.RestaurantID != actor.EntityID {
+			return "this order belongs to a different restaurant"
+		}
+		if to != StatusReady {
+			return "a restaurant can only mark its own orders as READY"
+		}
+		return "this restaurant cannot make that status change"
+	case "customer":
+		if o.CustomerID != actor.UserID {
+			return "this order belongs to a different customer"
+		}
+		if to != StatusCancelled {
+			return "a customer can only cancel their own order"
+		}
+		return "this order can no longer be cancelled (it is already " +
+			string(o.Status) + ")"
+	default:
+		return "you may not perform this status change"
 	}
 }
 
