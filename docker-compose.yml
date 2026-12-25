@@ -1,87 +1,40 @@
+# Single-image deployment: PostgreSQL + Redis + API + worker in ONE container.
+#
+#   docker compose up --build        # builds and runs the single image
+#
+# One service, one volume, port 8080. Everything the API needs is inside the
+# container (see Dockerfile.allinone and cmd/allinone).
+#
+# The multi-container (4-service) setup is kept in docker-compose.split.yml:
+#   docker compose -f docker-compose.split.yml up --build
+
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: tomato
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d tomato"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  api:
+  tomato:
     build:
       context: .
-      dockerfile: Dockerfile
-    command: ["/app/api"]
-    environment:
-      APP_ENV: production
-      HTTP_PORT: "8080"
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tomato?sslmode=disable
-      REDIS_ADDR: redis:6379
-      JWT_SECRET: local-dev-secret-change-in-prod
-      JWT_EXPIRY: 24h
-      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
-      PAYMENT_WEBHOOK_TOLERANCE: 5m
-      ENABLE_EVAL_ENDPOINTS: "true"
-      # Passes through from the host. Never commit a real key.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Pinned to a real Anthropic model id. Deliberately NOT inherited
-      # from the host: tooling shells export aliases (e.g. "open-large")
-      # that the public Messages API rejects.
-      ANTHROPIC_MODEL: claude-haiku-5-5
-      DISPATCH_RADIUS_METERS: "5000"
-      OFFER_TIMEOUT: 30s
-      RIDER_OFFLINE_TIMEOUT: 60s
-      DISPATCH_WORKER_CONCURRENCY: "20"
-      ETA_AVERAGE_SPEED_KMH: "20"
+      dockerfile: Dockerfile.allinone
+    image: tomato-allinone:latest
     ports:
       - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  worker:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    command: ["/app/worker"]
+    volumes:
+      - tomato-data:/data
     environment:
-      APP_ENV: production
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/tomato?sslmode=disable
-      REDIS_ADDR: redis:6379
-      JWT_SECRET: local-dev-secret-change-in-prod
-      JWT_EXPIRY: 24h
-      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
-      PAYMENT_WEBHOOK_TOLERANCE: 5m
-      DISPATCH_RADIUS_METERS: "5000"
-      OFFER_TIMEOUT: 30s
-      RIDER_OFFLINE_TIMEOUT: 60s
-      DISPATCH_WORKER_CONCURRENCY: "20"
-      ETA_AVERAGE_SPEED_KMH: "20"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      # Required — set a long random value in production. Local default below
+      # so `docker compose up` works out of the box.
+      JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-in-prod}
+      HTTP_PORT: "8080"
+      ENABLE_EVAL_ENDPOINTS: "true"
+      PAYMENT_WEBHOOK_SECRET: "whsec_aiopen_r2_test"
+      PAYMENT_WEBHOOK_TOLERANCE: "5m"
+      # Optional — leave empty for deterministic support.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
 volumes:
-  pgdata:
+  tomato-data:

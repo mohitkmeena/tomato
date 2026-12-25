@@ -31,9 +31,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
+
+// shuttingDown is set when we receive a stop signal. A fatal child exiting
+// AFTER this point is expected, not a failure.
+var shuttingDown atomic.Bool
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lmsgprefix)
@@ -125,6 +130,7 @@ func main() {
 	log.Printf("all services running (api :%s, worker, postgres :%s, redis :%s)", httpPort, pgPort, redisPort)
 
 	<-ctx.Done()
+	shuttingDown.Store(true)
 	log.Println("shutdown signal received — stopping services")
 
 	// Stop children; postgres is stopped with pg_ctl.
@@ -191,7 +197,14 @@ func startCmd(name, exe string, fatal bool, args ...string) *exec.Cmd {
 		log.Fatalf("start %s: %v", name, err)
 	}
 	go func() {
-		if err := cmd.Wait(); err != nil {
+		err := cmd.Wait()
+		// During a normal shutdown every child exits — that is expected, so
+		// only a child dying while we are still running is fatal.
+		if shuttingDown.Load() {
+			log.Printf("%s exited (shutdown)", name)
+			return
+		}
+		if err != nil {
 			log.Printf("%s exited: %v", name, err)
 			if fatal {
 				log.Fatalf("%s is a required service — exiting", name)
