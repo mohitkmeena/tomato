@@ -127,6 +127,27 @@ func (s *Service) Process(ctx context.Context, header string, rawBody []byte, no
 			return err
 		}
 
+		// The order row is locked, so this check is race-free. Two unique
+		// indexes protect payments: provider_event_id (per-event replay) and
+		// payments_one_success_per_order (one SUCCEEDED payment per order).
+		// A *different* event id for an order that is already paid would trip
+		// the second index and fail the insert with a 500. Catch it here and
+		// treat it as the idempotent success it is.
+		if event.Type == TypeSucceeded {
+			paid, err := repo.HasSuccessfulPayment(ctx, event.Data.OrderID)
+			if err != nil {
+				return err
+			}
+			if paid {
+				result = &ProcessResult{
+					Duplicate: true,
+					OrderID:   event.Data.OrderID,
+					Status:    string(order.Status),
+				}
+				return nil
+			}
+		}
+
 		// Claim the event id next. The unique index on provider_event_id is
 		// the idempotency boundary: a replay loses the insert and becomes a
 		// no-op.
