@@ -134,7 +134,10 @@ func (s *Service) Dispatch(ctx context.Context, orderID string) (*DispatchResult
 	for _, cand := range candidates {
 		offer, err := s.TryReserve(ctx, orderID, cand.RiderID)
 		if err != nil {
-			s.log.DebugContext(ctx, "reserve failed, trying next",
+			// Info, not Debug: a reserve failing means an order that should
+			// have been assigned was not, which is exactly what an operator
+			// needs to see without turning on debug logging.
+			s.log.InfoContext(ctx, "reserve failed, trying next",
 				"order_id", orderID, "rider_id", cand.RiderID, "error", err)
 			continue
 		}
@@ -285,28 +288,19 @@ func (s *Service) TryReserveBatch(ctx context.Context, orderID, riderID string) 
 		}
 
 		// 5. Optional companion order for route batching.
+		//
+		// Batching is best-effort, but it runs inside the primary offer's
+		// transaction. In PostgreSQL a failed statement aborts the whole
+		// transaction — a swallowed error would surface later as "commit
+		// unexpectedly resulted in rollback" and take the primary offer down
+		// with it. A savepoint scopes any batching failure so the primary
+		// offer always commits.
 		if s.batchOn && rd.FreeSlots() > 0 {
 			companion := s.findBatchCompanion(ctx, db, order, riderID)
 			if companion != nil {
-				if err := rrepo.ReserveOfferCapacity(ctx, riderID); err != nil {
-					return nil // primary offer stands; batching is best-effort
-				}
-				coffer, err := rrepo.CreateOffer(ctx, companion.ID, riderID, time.Now().Add(s.offerTTL))
-				if err != nil {
-					// Roll back the companion reservation only.
-					_ = rrepo.ReleaseOfferCapacity(ctx, riderID)
-					return nil
-				}
-				created = append(created, coffer)
-				_ = orepo.AppendEvent(ctx, companion.ID, "OFFER_CREATED", map[string]any{
-					"offer_id":     coffer.ID,
-					"rider_id":     riderID,
-					"batched_with": orderID,
-				})
-				_ = orepo.AppendEvent(ctx, orderID, "BATCH_ATTACHED", map[string]any{
-					"companion_order_id": companion.ID,
-					"offer_id":           coffer.ID,
-				})
+				// Best-effort: the savepoint guarantees a batch failure
+				// cannot poison the primary offer's transaction.
+				s.tryBatchCompanion(ctx, db, orepo, rrepo, order, companion, riderID, &created)
 			}
 		}
 		return nil
@@ -321,6 +315,11 @@ func (s *Service) TryReserveBatch(ctx context.Context, orderID, riderID string) 
 // findBatchCompanion looks for a second READY order that shares a restaurant
 // area with the primary order and does not add too much detour to the route.
 func (s *Service) findBatchCompanion(ctx context.Context, db DBTX, primary *orders.Order, riderID string) *orders.Order {
+	// Exclude orders that have ANY offer to this rider — not just PENDING.
+	// delivery_offers has UNIQUE(order_id, rider_id), so a companion that once
+	// had an (expired/rejected) offer to this rider can never be offered again;
+	// picking it would violate the constraint, abort the transaction, and take
+	// down the primary offer with it.
 	rows, err := db.Query(ctx, `
 		SELECT id, customer_id, restaurant_id, status, total,
 		       delivery_latitude, delivery_longitude, assigned_rider_id,
@@ -330,13 +329,18 @@ func (s *Service) findBatchCompanion(ctx context.Context, db DBTX, primary *orde
 		   AND assigned_rider_id IS NULL
 		   AND id <> $1
 		   AND restaurant_id = $2
-		   AND EXISTS (
+		   AND NOT EXISTS (
+		       SELECT 1 FROM delivery_offers d
+		        WHERE d.order_id = orders.id
+		          AND d.rider_id = $3
+		   )
+		   AND NOT EXISTS (
 		       SELECT 1 FROM delivery_offers d
 		        WHERE d.order_id = orders.id AND d.status = 'PENDING'
-		   ) = FALSE
+		   )
 		 ORDER BY created_at
 		 LIMIT 20`,
-		primary.ID, primary.RestaurantID)
+		primary.ID, primary.RestaurantID, riderID)
 	if err != nil {
 		return nil
 	}
@@ -468,4 +472,55 @@ func DecodeOfferPayload(b []byte) (orderID string, err error) {
 	}
 	id, _ := payload["order_id"].(string)
 	return id, nil
+}
+
+// tryBatchCompanion attempts to reserve capacity and create a companion offer
+// inside a savepoint. Returns true if the companion offer was created.
+//
+// A savepoint is essential: batching runs inside the primary offer's
+// transaction, and in PostgreSQL a failed statement aborts the entire
+// transaction. Without the savepoint, a batching failure (e.g. a unique
+// constraint collision) would poison the transaction and surface as
+// "commit unexpectedly resulted in rollback", losing the primary offer too.
+func (s *Service) tryBatchCompanion(ctx context.Context, db DBTX,
+	orepo *orders.Repository, rrepo *riders.Repository,
+	order, companion *orders.Order, riderID string, created *[]*riders.Offer) bool {
+
+	if _, err := db.Exec(ctx, "SAVEPOINT batch_companion"); err != nil {
+		return false
+	}
+
+	ok := func() bool {
+		if err := rrepo.ReserveOfferCapacity(ctx, riderID); err != nil {
+			return false
+		}
+		coffer, err := rrepo.CreateOffer(ctx, companion.ID, riderID, time.Now().Add(s.offerTTL))
+		if err != nil {
+			return false
+		}
+		*created = append(*created, coffer)
+		_ = orepo.AppendEvent(ctx, companion.ID, "OFFER_CREATED", map[string]any{
+			"offer_id":     coffer.ID,
+			"rider_id":     riderID,
+			"batched_with": order.ID,
+		})
+		_ = orepo.AppendEvent(ctx, order.ID, "BATCH_ATTACHED", map[string]any{
+			"companion_order_id": companion.ID,
+			"offer_id":           coffer.ID,
+		})
+		return true
+	}()
+
+	if ok {
+		if _, err := db.Exec(ctx, "RELEASE SAVEPOINT batch_companion"); err != nil {
+			// The release failing means the tx is already in trouble; let the
+			// primary path surface it naturally.
+			return true
+		}
+		return true
+	}
+
+	// Roll back to the savepoint so the primary transaction stays healthy.
+	_, _ = db.Exec(ctx, "ROLLBACK TO SAVEPOINT batch_companion")
+	return false
 }

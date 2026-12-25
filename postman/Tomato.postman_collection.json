@@ -752,16 +752,24 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sign the request body as the payment provider would:",
-                  "//   HMAC-SHA256(secret, \"<unix seconds>.<raw body>\")",
+                  "// Build the exact body in the script, then sign those same bytes.",
+                  "// Signing pm.request.body.raw is fragile: Postman resolves {{vars}}",
+                  "// before sending, so the template and the sent bytes differ. Instead",
+                  "// we CONSTRUCT the payload, SIGN it, and SET it as the request body —",
+                  "// what we sign is exactly what gets sent.",
                   "const secret = pm.environment.get('webhook_secret') || 'whsec_aiopen_r2_test';",
-                  "const body = pm.variables.replaceIn(pm.request.body.raw);",
-                  "// ^ resolved: sign exactly the bytes Postman will send,",
-                  "//   not the unresolved {{template}}.",
+                  "const payload = JSON.stringify({",
+                  "  id: 'evt_pm_' + Date.now(),",
+                  "  type: 'payment.succeeded',",
+                  "  data: {",
+                  "    order_id: pm.environment.get('order_id'),",
+                  "    amount: Number(pm.environment.get('order_total'))",
+                  "  }",
+                  "});",
                   "const t = Math.floor(Date.now() / 1000);",
-                  "const msg = t + '.' + body;",
-                  "const sig = CryptoJS.HmacSHA256(msg, secret).toString(CryptoJS.enc.Hex);",
-                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });",
+                  "const sig = CryptoJS.HmacSHA256(t + '.' + payload, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.body.update(payload);",
+                  "pm.request.headers.upsert({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });",
                   "console.log('X-Signature =', 't=' + t + ',v1=' + sig);"
                 ]
               }
@@ -856,14 +864,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Deliberately sign with the WRONG secret to prove forgery is rejected.",
-                  "const body = pm.variables.replaceIn(pm.request.body.raw);",
-                  "// ^ resolved: sign exactly the bytes Postman will send,",
-                  "//   not the unresolved {{template}}.",
+                  "// Same construction as the valid request, but signed with the WRONG secret",
+                  "// to prove forged signatures are rejected.",
+                  "const payload = JSON.stringify({",
+                  "  id: 'evt_forged_' + Date.now(),",
+                  "  type: 'payment.succeeded',",
+                  "  data: {",
+                  "    order_id: pm.environment.get('order_id'),",
+                  "    amount: Number(pm.environment.get('order_total'))",
+                  "  }",
+                  "});",
                   "const t = Math.floor(Date.now() / 1000);",
-                  "const msg = t + '.' + body;",
-                  "const sig = CryptoJS.HmacSHA256(msg, 'wrong-secret-attacker').toString(CryptoJS.enc.Hex);",
-                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
+                  "const sig = CryptoJS.HmacSHA256(t + '.' + payload, 'wrong-secret-attacker').toString(CryptoJS.enc.Hex);",
+                  "pm.request.body.update(payload);",
+                  "pm.request.headers.upsert({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
                 ]
               }
             },
@@ -914,15 +928,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// Sign with a timestamp 10 minutes in the past (outside the 5-minute tolerance).",
+                  "// Valid signature, but the timestamp is 10 minutes old (outside the 5-min tolerance).",
                   "const secret = pm.environment.get('webhook_secret') || 'whsec_aiopen_r2_test';",
-                  "const body = pm.variables.replaceIn(pm.request.body.raw);",
-                  "// ^ resolved: sign exactly the bytes Postman will send,",
-                  "//   not the unresolved {{template}}.",
+                  "const payload = JSON.stringify({",
+                  "  id: 'evt_stale_' + Date.now(),",
+                  "  type: 'payment.succeeded',",
+                  "  data: {",
+                  "    order_id: pm.environment.get('order_id'),",
+                  "    amount: Number(pm.environment.get('order_total'))",
+                  "  }",
+                  "});",
                   "const t = Math.floor(Date.now() / 1000) - 600;",
-                  "const msg = t + '.' + body;",
-                  "const sig = CryptoJS.HmacSHA256(msg, secret).toString(CryptoJS.enc.Hex);",
-                  "pm.request.headers.add({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
+                  "const sig = CryptoJS.HmacSHA256(t + '.' + payload, secret).toString(CryptoJS.enc.Hex);",
+                  "pm.request.body.update(payload);",
+                  "pm.request.headers.upsert({ key: 'X-Signature', value: 't=' + t + ',v1=' + sig });"
                 ]
               }
             },
