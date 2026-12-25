@@ -749,7 +749,40 @@ Concurrency scenarios covered
 
 ## Deployment
 
-### Docker
+### Option A — single image (PostgreSQL + Redis + API + worker in ONE container)
+
+For platforms that deploy one container (a PaaS or a single VM). No managed
+database or Redis service is required.
+
+```bash
+docker build -f Dockerfile.allinone -t tomato-allinone .
+docker run -d -p 8080:8080 \
+  -e JWT_SECRET="a-long-random-secret" \
+  -v tomato-data:/data \
+  tomato-allinone
+```
+
+or
+
+```bash
+docker compose -f docker-compose.allinone.yml up --build
+```
+
+Everything is inside the container: PostgreSQL, Redis, the API and the
+dispatch worker. The supervisor (`cmd/allinone`) starts each dependency in
+order, waits for it to be ready, then runs the API and worker and forwards
+shutdown signals.
+
+Environment: see [`.env.allinone.example`](.env.allinone.example). Only
+`JWT_SECRET` is required (no default — the container refuses to start without
+it, so a leaked image cannot be used to forge tokens). Data lives in `/data`;
+mount a volume there to survive restarts.
+
+> Note: the single-container image runs Postgres as the `postgres` user inside
+> the container and requires a writable `/data`. It is meant for convenience
+> deploys; the split setup below remains the production-shaped option.
+
+### Option B — multi-container (the production-shaped setup)
 
 ```bash
 docker compose up --build
