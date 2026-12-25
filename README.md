@@ -524,12 +524,18 @@ Forged, tampered, replayed, and out-of-tolerance events are all rejected.
 SECRET=whsec_aiopen_r2_test
 BODY='{"id":"evt_1","type":"payment.succeeded","data":{"order_id":"<uuid>","amount":500}}'
 T=$(date +%s)
-SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $2}')
+# awk '{print $NF}' takes the trailing hash field: OpenSSL prints just the hex
+# on macOS, and "(stdin)= <hex>" on older/Linux builds. $2 breaks on macOS.
+SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$SECRET" -hex | awk '{print $NF}')
 curl -X POST localhost:8080/api/payments/webhook \
   -H "X-Signature: t=$T,v1=$SIG" \
   -H 'Content-Type: application/json' \
   -d "$BODY"
 ```
+
+> The signature is computed over the **exact bytes you send** — including
+> whitespace and field order. Reformatting the JSON (or leaving a `{{placeholder}}`
+> unresolved) will invalidate it.
 
 ---
 
