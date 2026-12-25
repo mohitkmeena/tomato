@@ -208,10 +208,10 @@ test actors with fresh JWTs for load and concurrency testing.
 | **Bonus** 2-order route batching | ✅ Done | `internal/dispatch`, `BATCH_ENABLED` |
 | **Bonus** Rate limiting | ✅ Done | `internal/httpserver.RateLimit` |
 | **Bonus** Surge-aware assignment | ❌ Not built | Deferred; see Limitations |
-| HTTP contract tests (auth, errors, SSE framing) | 🚧 Partial | Service-level tests exist; handler tests planned |
+| HTTP contract tests (auth, errors, SSE framing) | ✅ Done | `tests/integration/contract_test.go` (6 tests over real HTTP) |
 | `tests/load/` directory | ❌ Not present | Simulator covers the load scenario |
 | `location_history` persistence | ❌ Not written | Schema exists; ingest not implemented (see Limitations) |
-| Docker build verification | ✅ Done | `docker compose up --build` verified: 4 containers, seed + dispatch + `/docs` all work |
+| Docker build verification | ✅ Done | single-image (`docker compose up --build`) and split (`docker-compose.split.yml`) both verified live |
 | ARCHITECTURE.md | ✅ Done | [ARCHITECTURE.md](ARCHITECTURE.md) |
 
 ---
